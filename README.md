@@ -70,6 +70,18 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
 打包脚本在本机只有一个有效的 Apple Development 身份时自动使用它。若身份不唯一，用 `security find-identity -v -p codesigning` 查看并通过 `SIGN_IDENTITY` 指定同一个身份。更新时保持应用标识和签名身份一致。只有一次性测试才使用 `SIGN_IDENTITY=-`，临时签名每次构建都可能导致原授权失效。`DIST_DIR` 可以指定独立的输出目录。
 
+### Developer ID 签名与 Apple 公证
+
+在发布用的 Mac 上安装 Developer ID Application 证书及对应私钥。首次使用时运行以下命令，按终端提示配置公证凭据，保存到本机钥匙串。不要将密钥或密码写入项目。
+
+```sh
+xcrun notarytool store-credentials "Neat Snips"
+```
+
+设置 `TEAM_ID` 为证书对应的开发者团队 ID，执行 `./scripts/distribute.sh`。如果同一团队有多张 Developer ID Application 证书，可用 `SIGN_IDENTITY` 指定其 SHA-1。使用其他钥匙串配置名称时设置 `NOTARY_PROFILE`。
+
+脚本构建通用版，使用安全时间戳签名应用和 DMG，再向 Apple 提交 DMG。Apple 接受后，脚本附加并验证公证票据，检查磁盘映像和其中应用的 Gatekeeper 结果，将通过检查的安装包写入 `dist/Neat-Snips-版本号.dmg`。构建目录和提交记录保存在 `target/`。若在提交前中断，可在相同环境下用 `./scripts/notarize.sh 路径/Neat-Snips-版本号.dmg` 直接处理已签名的安装包。
+
 ## 实机验收
 
 在另一台 Mac 上可按以下顺序复测。

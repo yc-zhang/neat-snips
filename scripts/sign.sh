@@ -17,7 +17,11 @@ fi
 if [[ "$identity" == "-" ]]; then
     echo "Warning: ad hoc signing ties screen recording consent to this exact build." >&2
 fi
-codesign --force --options runtime --timestamp=none --sign "$identity" "$app"
+timestamp=--timestamp=none
+if [[ "${DISTRIBUTION_BUILD:-0}" == 1 ]]; then
+    timestamp=--timestamp
+fi
+codesign --force --options runtime "$timestamp" --sign "$identity" "$app"
 codesign --verify --strict --all-architectures --verbose=2 "$app"
 if [[ "$identity" != "-" ]]; then
     requirement=$(codesign -d -r- "$app" 2>&1 | sed -n 's/^designated => //p')
