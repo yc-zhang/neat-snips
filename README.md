@@ -9,6 +9,10 @@ macOS 14 及以上的菜单栏截图工具。用 Rust 管理全局快捷键、�
 3. 默认跟随系统首选语言。中文系统显示简体中文，其他语言显示英语。可在 **Settings → Language / 设置 → 界面语言** 手动选择 English、简体中文或跟随系统，立即生效。
 4. 按 **⌃⌘A** 或点菜单里的「开始截图」。快捷键冲突时可选择「更改快捷键」录制新组合，也可以修改微信等应用里的绑定后点「重试」。选「稍后」仍可从菜单截图。
 
+### 更新后已授权却仍提示缺少权限
+
+0.2.0 及更早的临时签名版本可能留下与新版签名不匹配的屏幕录制授权。升级到 0.2.1 时，先退出旧版，替换「应用程序」中的 Neat Snips。在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中，若开关已打开却仍无法截图，移除列表中的 Neat Snips，再用「+」添加 `/Applications/Neat Snips.app`，允许后退出并重新打开。只需处理 Neat Snips 这一项。
+
 ## 框选与编辑
 
 在任意屏幕拖动框选，可跨屏。拖动选区空白处可整体移动，拖边角可裁剪。画完标注后会自动选中，点指针可切回选择模式。完成前可以随时重新选择、修改标注。导出后，PNG 和剪贴板里的图片都已合并成一层。
@@ -47,7 +51,9 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin
 ./scripts/package.sh --universal
 ```
 
-本次 0.2.0 构建为 Universal 2（arm64 和 x86_64），Bundle ID 为 `com.yczhang.neat-snips`。默认使用本机 ad hoc 签名，未做 Developer ID 签名或 Apple 公证。跨机传输后系统可能拦截打开，建议在目标 Mac 从源码构建。更新后可能需要重新授权。脚本可通过 `SIGN_IDENTITY` 指定本地签名身份。
+0.2.1 为 Universal 2（arm64 和 x86_64），Bundle ID 为 `com.yczhang.neat-snips`。本地包使用 Apple Development 签名，未做 Developer ID 分发签名或 Apple 公证。跨机传输后系统可能拦截打开。
+
+打包脚本在本机只有一个有效的 Apple Development 身份时自动使用它。若身份不唯一，用 `security find-identity -v -p codesigning` 查看并通过 `SIGN_IDENTITY` 指定同一个身份。更新时保持应用标识和签名身份一致。只有一次性测试才使用 `SIGN_IDENTITY=-`，临时签名每次构建都可能导致原授权失效。`DIST_DIR` 可以指定独立的输出目录。
 
 ## 实机验收
 

@@ -43,8 +43,8 @@ void run_app(void) {
     self.status.button.image = icon;
     loadLanguage();
     [self rebuildMenu];
-    if (!CGPreflightScreenCaptureAccess() && ![prefs() boolForKey:@"offeredScreenAccess"]) {
-        [prefs() setBool:YES forKey:@"offeredScreenAccess"];
+    if (!CGPreflightScreenCaptureAccess() && ![prefs() boolForKey:@"offeredScreenAccessV2"]) {
+        [prefs() setBool:YES forKey:@"offeredScreenAccessV2"];
         [self guidePermission];
     }
     [self configure];
@@ -113,15 +113,24 @@ void run_app(void) {
 - (BOOL)guidePermission {
     self.presenting = YES;
     [NSApp activate];
+    NSString *instructions =
+        L(@"Enable Neat Snips in Privacy & Security → Screen & System Audio Recording. "
+          @"Quit and reopen the app if prompted. Your screen is read only when you take a screenshot.",
+          @"在「隐私与安全性 → 屏幕与系统音频录制」中允许 Neat "
+          @"Snips，按提示退出并重新打开。只在你主动截图时读取屏幕。");
+    if ([prefs() boolForKey:@"offeredScreenAccess"] || [prefs() boolForKey:@"requestedScreenAccessV2"]) {
+        instructions = [instructions
+            stringByAppendingString:L(@"\n\nAlready enabled after an update? Remove Neat Snips from the "
+                                      @"list, add the copy in Applications, then reopen it.",
+                                      @"\n\n更新后开关已打开却无法截图？从列表移除 Neat "
+                                      @"Snips，再添加「应用程序」中的副本，重新打开应用。")];
+    }
     NSInteger choice =
-        alert(L(@"Allow Neat Snips to capture your screen", @"允许只截图读取屏幕"),
-              L(@"In System Settings → Privacy & Security → Screen Recording, turn on Neat Snips. Reopen the "
-                @"app if prompted. Neat Snips only reads your screen when you take a screenshot.",
-                @"请在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中开启 Neat "
-                @"Snips，按提示重新打开应用。只在你按下截图时读取屏幕，用于框选和标注。"),
+        alert(L(@"Allow Neat Snips to capture your screen", @"允许只截图读取屏幕"), instructions,
               @[ L(@"Open System Settings", @"前往系统设置"), L(@"Not Now", @"稍后") ]);
     BOOL ready = NO;
     if (choice == 0) {
+        [prefs() setBool:YES forKey:@"requestedScreenAccessV2"];
         ready = CGRequestScreenCaptureAccess() || CGPreflightScreenCaptureAccess();
         if (!ready) {
             if (!self.registered && !self.busy && !self.preferences)

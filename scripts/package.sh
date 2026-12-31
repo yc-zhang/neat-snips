@@ -7,7 +7,8 @@ fi
 export MACOSX_DEPLOYMENT_TARGET=14.0
 export CARGO_TARGET_DIR="$PWD/target"
 
-mkdir -p dist target
+output="${DIST_DIR:-dist}"
+mkdir -p "$output" target
 work=$(mktemp -d "$PWD/target/package.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 app="$work/stage/Neat Snips.app"
@@ -26,8 +27,7 @@ plutil -lint "$app/Contents/Info.plist"
 xcrun clang -fobjc-arc -framework AppKit scripts/icon.m -o "$work/icon"
 "$work/icon" "$work/AppIcon.iconset"
 iconutil -c icns "$work/AppIcon.iconset" -o "$app/Contents/Resources/AppIcon.icns"
-codesign --force --options runtime --timestamp=none --sign "${SIGN_IDENTITY:--}" "$app"
-codesign --verify --strict --all-architectures --verbose=2 "$app"
+./scripts/sign.sh "$app"
 xcrun clang -fobjc-arc -framework AppKit scripts/installer.m -o "$work/installer"
 "$work/installer" "$work"
 envdir="$PWD/target/dmg-env"
@@ -38,8 +38,8 @@ fi
 "$envdir/bin/dmgbuild" -s scripts/dmg.py -D "app=$app" -D "background=$work/install.png" \
     "Neat Snips" "$work/Neat Snips.dmg"
 hdiutil verify -quiet "$work/Neat Snips.dmg"
-rm -rf "dist/Neat Snips.app"
-mv "$app" dist/
-mv -f "$work/Neat Snips.dmg" dist/
-file "dist/Neat Snips.app/Contents/MacOS/neat-snips"
-shasum -a 256 "dist/Neat Snips.dmg"
+rm -rf "$output/Neat Snips.app"
+mv "$app" "$output/"
+mv -f "$work/Neat Snips.dmg" "$output/"
+file "$output/Neat Snips.app/Contents/MacOS/neat-snips"
+shasum -a 256 "$output/Neat Snips.dmg"
