@@ -1,6 +1,18 @@
 # 只截图 · Neat Snips
 
-macOS 14 及以上的菜单栏截图工具。用 Rust 管理全局快捷键、选区、标注、跨屏坐标和文件写入，通过 Objective-C 调用原生 AppKit、ScreenCaptureKit 与 Core Graphics。无需登录，运行时不联网，不保留历史截图。
+**只截图，不用登微信。**
+
+我经常在不同地方换着 Mac 工作。微信没法在我用的几台 Mac 上同时保持登录。换台电脑写文档，按下熟悉的 ⌃⌘A，却得先掏出手机扫码。
+
+我就想，把聊天那部分去掉，只留截图该多好。于是我照着自己用惯的操作方式，从头写了 Neat Snips。因为是给自己用的，所以只做了 Mac 版。欢迎你也来用。
+
+[**下载 Mac 版 DMG**](https://github.com/yc-zhang/neat-snips/releases/download/v0.2.1/Neat-Snips-0.2.1.dmg) · [官网与交互演示](https://yc-zhang.github.io/neat-snips/) · [版本说明](https://github.com/yc-zhang/neat-snips/releases/tag/v0.2.1)
+
+[![Neat Snips 截图标注演示](docs/assets/share.png)](https://yc-zhang.github.io/neat-snips/)
+
+支持 macOS 14 及以上的 Apple Silicon 和 Intel Mac。常驻菜单栏，支持多屏框选和标注，运行时不联网，不保留历史截图。使用 Rust、原生 AppKit、ScreenCaptureKit 与 Core Graphics 实现。
+
+> 0.2.1 使用 Apple Development 开发证书签名，未经过 Apple 公证。macOS 可能拦截打开，可参阅下方构建说明。
 
 ## 安装与首次使用
 
