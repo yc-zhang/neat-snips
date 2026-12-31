@@ -1,0 +1,214 @@
+#import "Snips.h"
+
+void request_capture(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [app() begin];
+    });
+}
+
+void run_app(void) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        __attribute__((objc_precise_lifetime)) Snips *delegate = [Snips new];
+        NSApp.delegate = delegate;
+        [NSApp run];
+    }
+}
+
+@implementation Snips
+- (void)applicationDidFinishLaunching:(NSNotification *)note {
+    self.panels = [NSMutableArray array];
+    self.status = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
+    NSImage *icon = [NSImage imageWithSize:NSMakeSize(18, 18)
+                                   flipped:NO
+                            drawingHandler:^BOOL(NSRect r) {
+                                (void)r;
+                                [NSColor.blackColor setStroke];
+                                NSBezierPath *path = [NSBezierPath bezierPath];
+                                path.lineWidth = 1.65;
+                                path.lineCapStyle = NSLineCapStyleRound;
+                                for (int x = -1; x <= 1; x += 2)
+                                    for (int y = -1; y <= 1; y += 2) {
+                                        [path moveToPoint:NSMakePoint(9 + x * 3, 9 + y * 6)];
+                                        [path curveToPoint:NSMakePoint(9 + x * 7, 9 + y * 2)
+                                             controlPoint1:NSMakePoint(9 + x * 7, 9 + y * 6)
+                                             controlPoint2:NSMakePoint(9 + x * 7, 9 + y * 6)];
+                                    }
+                                [path appendBezierPathWithOvalInRect:NSMakeRect(6.6, 6.6, 4.8, 4.8)];
+                                [path stroke];
+                                return YES;
+                            }];
+    icon.template = YES;
+    self.status.button.image = icon;
+    self.status.button.toolTip = @"只截图";
+    NSMenu *menu = [NSMenu new];
+    self.start = [menu addItemWithTitle:@"开始截图    ⌃⌘A" action:@selector(begin) keyEquivalent:@""];
+    self.start.target = self;
+    [menu addItemWithTitle:@"设置…" action:@selector(settings) keyEquivalent:@","].target = self;
+    [menu addItem:NSMenuItem.separatorItem];
+    [menu addItemWithTitle:@"退出只截图" action:@selector(terminate:) keyEquivalent:@"q"];
+    self.status.menu = menu;
+    [self configure];
+}
+- (NSRect)selection {
+    return snapshot().selection;
+}
+- (void)applicationDidChangeScreenParameters:(NSNotification *)note {
+    if (self.busy)
+        [self finish];
+}
+- (void)applicationDidResignActive:(NSNotification *)note {
+    if (self.panels.count && !self.presenting)
+        [self finish];
+}
+- (void)finish {
+    self.generation++;
+    self.pending = nil;
+    self.busy = NO;
+    for (Panel *p in self.panels)
+        [p orderOut:nil];
+    [self.panels removeAllObjects];
+    [self endText:NO];
+    [self.toolbar removeFromSuperview];
+    self.toolbar = nil;
+    self.savedRevision = nil;
+    self.tool = 0;
+    self.choosingColor = NO;
+    reset_editor();
+    [NSCursor.arrowCursor set];
+    if (self.previous && NSApp.active)
+        [self.previous activateWithOptions:0];
+    self.previous = nil;
+}
+- (void)refresh {
+    [self layoutTools];
+    for (Panel *p in self.panels)
+        p.contentView.needsDisplay = YES;
+}
+- (void)fail:(NSString *)detail {
+    self.presenting = YES;
+    [self finish];
+    alert(@"无法截图", detail, @[ @"好" ]);
+    self.presenting = NO;
+}
+- (void)begin {
+    if (self.busy || self.presenting || self.recording)
+        return;
+    self.previous = NSWorkspace.sharedWorkspace.frontmostApplication;
+    self.busy = YES;
+    NSUInteger token = ++self.generation;
+    if (!CGPreflightScreenCaptureAccess()) {
+        if (alert(@"允许只截图读取屏幕？", @"只在你按下截图时读取屏幕，用于框选和标注",
+                  @[ @"继续", @"取消" ]) != 0) {
+            [self finish];
+            return;
+        }
+        if (!CGRequestScreenCaptureAccess() && !CGPreflightScreenCaptureAccess()) {
+            NSInteger action =
+                alert(@"尚未获得屏幕录制权限",
+                      @"请在系统设置中允许「Neat Snips」录制屏幕。根据系统提示退出再打开只截图。",
+                      @[ @"前往系统设置", @"重试", @"取消" ]);
+            [self finish];
+            if (!action)
+                [NSWorkspace.sharedWorkspace
+                    openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?"
+                                                 @"Privacy_ScreenCapture"]];
+            if (action == 1)
+                request_capture();
+            return;
+        }
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 180 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        if (token != self.generation)
+            return;
+        [SCShareableContent
+            getShareableContentExcludingDesktopWindows:NO
+                                   onScreenWindowsOnly:YES
+                                     completionHandler:^(SCShareableContent *content, NSError *error) {
+                                         dispatch_async(dispatch_get_main_queue(), ^{
+                                             if (token != self.generation)
+                                                 return;
+                                             if (!content) {
+                                                 [self
+                                                     fail:error.localizedDescription ?: @"无法读取显示器。"];
+                                                 return;
+                                             }
+                                             [self capture:content token:token];
+                                         });
+                                     }];
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        if (token == self.generation && !self.panels.count)
+            [self fail:@"截图超时，请重试。"];
+    });
+}
+- (void)capture:(SCShareableContent *)content token:(NSUInteger)token {
+    NSArray<NSScreen *> *screens = NSScreen.screens;
+    self.pending = [NSMutableArray array];
+    for (NSScreen *screen in screens) {
+        CGDirectDisplayID displayID = [screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
+        SCDisplay *display = nil;
+        for (SCDisplay *d in content.displays)
+            if (d.displayID == displayID)
+                display = d;
+        if (!display) {
+            [self fail:@"显示器已变化，请重试。"];
+            return;
+        }
+        SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:@[]];
+
+        SCStreamConfiguration *config = [SCStreamConfiguration new];
+        config.showsCursor = NO;
+        NSRect rect = screen.frame;
+        config.width = lround(rect.size.width * screen.backingScaleFactor);
+        config.height = lround(rect.size.height * screen.backingScaleFactor);
+        [SCScreenshotManager
+            captureImageWithFilter:filter
+                     configuration:config
+                 completionHandler:^(CGImageRef image, NSError *error) {
+                     id pixels = (__bridge id)image;
+                     dispatch_async(dispatch_get_main_queue(), ^{
+                         if (token != self.generation)
+                             return;
+                         if (!pixels) {
+                             [self fail:error.localizedDescription ?: @"没有获得画面，请重试。"];
+                             return;
+                         }
+                         Surface *view = [[Surface alloc]
+                             initWithFrame:NSMakeRect(0, 0, rect.size.width, rect.size.height)];
+                         view.desktop = rect;
+                         view.pixels = pixels;
+                         [self.pending addObject:view];
+                         if (self.pending.count == screens.count) {
+                             [self show:self.pending];
+                             self.pending = nil;
+                         }
+                     });
+                 }];
+    }
+}
+- (void)show:(NSArray<Surface *> *)frames {
+    [NSApp activate];
+    for (Surface *view in frames) {
+        Panel *p = [[Panel alloc]
+            initWithContentRect:view.desktop
+                      styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+                        backing:NSBackingStoreBuffered
+                          defer:NO];
+        p.level = NSScreenSaverWindowLevel;
+        p.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |
+                               NSWindowCollectionBehaviorFullScreenAuxiliary |
+                               NSWindowCollectionBehaviorStationary;
+        p.hasShadow = NO;
+        p.hidesOnDeactivate = NO;
+        p.releasedWhenClosed = NO;
+        p.contentView = view;
+        [self.panels addObject:p];
+        [p orderFrontRegardless];
+        [p makeFirstResponder:view];
+    }
+    [self.panels.firstObject makeKeyWindow];
+    [NSCursor.crosshairCursor set];
+}
+@end

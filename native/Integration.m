@@ -1,0 +1,195 @@
+#ifdef SNIPS_TEST
+#import "Snips.h"
+#include <assert.h>
+
+@interface TestApp : Snips
+@property (strong) NSPasteboard *testBoard;
+@property BOOL failNextCopy;
+@property NSUInteger retries;
+@end
+@implementation TestApp
+- (NSPasteboard *)pasteboard {
+    return self.testBoard;
+}
+- (BOOL)copyPNG:(NSData *)png {
+    if (self.failNextCopy) {
+        self.failNextCopy = NO;
+        return NO;
+    }
+    return [super copyPNG:png];
+}
+- (NSInteger)copyFailure:(BOOL)saved {
+    assert(saved);
+    self.retries++;
+    return 0;
+}
+- (NSString *)filename {
+    return @"只截图-20261231-101530";
+}
+- (NSURL *)savePanel {
+    return nil;
+}
+@end
+
+static Surface *fixture(TestApp *test, NSRect frame, int scale, NSColor *color) {
+    NSRect bounds = NSMakeRect(0, 0, frame.size.width, frame.size.height);
+    Panel *p = [[Panel alloc] initWithContentRect:bounds
+                                        styleMask:NSWindowStyleMaskBorderless
+                                          backing:NSBackingStoreBuffered
+                                            defer:NO];
+    p.releasedWhenClosed = NO;
+    Surface *v = [[Surface alloc] initWithFrame:bounds];
+    v.desktop = frame;
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef c = CGBitmapContextCreate(NULL, bounds.size.width * scale, bounds.size.height * scale, 8, 0,
+                                           space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    CGContextScaleCTM(c, scale, scale);
+    CGContextSetFillColorWithColor(c, color.CGColor);
+    CGContextFillRect(c, bounds);
+    CGContextSetRGBFillColor(c, 1, 1, 0, 1);
+    CGContextFillRect(c, CGRectMake(0, 0, bounds.size.width, 10));
+    v.pixels = CFBridgingRelease(CGBitmapContextCreateImage(c));
+    CGContextRelease(c);
+    p.contentView = v;
+    [test.panels addObject:p];
+    return v;
+}
+
+static void drag(NSPoint a, NSPoint b, int tool) {
+    start_drag(a, tool, 0, false);
+    update_drag(b, true);
+}
+
+void integration_test(void) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        TestApp *test = [TestApp new];
+        NSApp.delegate = test;
+        test.testBoard = [NSPasteboard pasteboardWithUniqueName];
+        test.panels = [NSMutableArray array];
+        NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+        NSFileManager *fm = NSFileManager.defaultManager;
+        assert([fm createDirectoryAtPath:dir withIntermediateDirectories:NO attributes:nil error:nil]);
+        [prefs() setVolatileDomain:@{@"folder" : dir} forName:NSArgumentDomain];
+        [test.testBoard setString:@"保留这段文字" forType:NSPasteboardTypeString];
+        for (int i = 0; i < 4; i++) {
+            test.busy = YES;
+            fixture(test, NSMakeRect(-400, 0, 400, 300), 1, NSColor.blueColor);
+            Surface *right = fixture(test, NSMakeRect(0, 0, 600, 420), 2, NSColor.greenColor);
+            drag(NSMakePoint(100, 100), NSMakePoint(-100, 0), 0);
+            drag(NSMakePoint(-40, 20), NSMakePoint(40, 80), 1);
+            [test refresh];
+            assert(test.toolbar.subviews.count == 9);
+            if (i == 0) {
+                [test output:SaveAs];
+                assert(test.panels.count == 2 && snapshot().count == 1);
+                [test finish];
+                assert([[test.testBoard stringForType:NSPasteboardTypeString] isEqual:@"保留这段文字"]);
+                assert([fm contentsOfDirectoryAtPath:dir error:nil].count == 0);
+                continue;
+            }
+            if (i == 1) {
+                [test output:Clipboard];
+                NSData *png = [test.testBoard dataForType:NSPasteboardTypePNG];
+                NSBitmapImageRep *im = [[NSBitmapImageRep alloc] initWithData:png];
+                assert(im.pixelsWide == 400 && im.pixelsHigh == 200);
+                assert([im colorAtX:0 y:0].blueComponent > .95);
+                assert([im colorAtX:399 y:0].greenComponent > .95);
+                assert([im colorAtX:3 y:195].redComponent > .95);
+                for (int x = 122; x < 278; x++) {
+                    NSColor *red = [im colorAtX:x y:40];
+                    assert(red.redComponent > .95 && red.greenComponent < .35);
+                }
+                assert([fm contentsOfDirectoryAtPath:dir error:nil].count == 0);
+                [test.testBoard clearContents];
+                continue;
+            }
+            [test editAt:NSMakePoint(8, 65) on:right];
+            test.editor.string = @"看这里";
+            [test textView:test.editor doCommandBySelector:@selector(insertNewline:)];
+            assert(!test.editor && snapshot().count == 2 && test.panels.count == 2);
+            test.failNextCopy = (i == 3);
+            [test output:i == 2 ? File : Both];
+            assert(!test.panels.count && !snapshot().count);
+            assert([fm contentsOfDirectoryAtPath:dir error:nil].count == (NSUInteger)i - 1);
+            NSData *copied = [test.testBoard dataForType:NSPasteboardTypePNG];
+            if (i == 2)
+                assert(!copied);
+            else
+                assert([copied
+                    isEqual:[NSData dataWithContentsOfFile:[dir stringByAppendingPathComponent:
+                                                                    @"只截图-20261231-101530-1.png"]]]);
+        }
+        assert(test.retries == 1);
+        fixture(test, NSMakeRect(-400, 0, 380, 300), 1, NSColor.blueColor);
+        Surface *right = fixture(test, NSMakeRect(0, 0, 600, 420), 2, NSColor.greenColor);
+        drag(NSMakePoint(-80, 20), NSMakePoint(490, 340), 0);
+        drag(NSMakePoint(-40, 80), NSMakePoint(400, 290), 1);
+        drag(NSMakePoint(100, 100), NSMakePoint(230, 210), 2);
+        [test editAt:NSMakePoint(200, 265) on:right];
+        test.editor.string = @"取消";
+        [test textView:test.editor doCommandBySelector:@selector(cancelOperation:)];
+        assert(!test.editor && snapshot().count == 2);
+        add_text(NSMakePoint(200, 260), 0, "看这里");
+        [test refresh];
+        if (getenv("SNIPS_PREVIEW")) {
+            NSBitmapImageRep *rep = [right bitmapImageRepForCachingDisplayInRect:right.bounds];
+            [right cacheDisplayInRect:right.bounds toBitmapImageRep:rep];
+            [[rep representationUsingType:NSBitmapImageFileTypePNG
+                               properties:@{}] writeToFile:@"target/preview.png" atomically:YES];
+        }
+        [test output:Clipboard];
+        NSBitmapImageRep *gap =
+            [[NSBitmapImageRep alloc] initWithData:[test.testBoard dataForType:NSPasteboardTypePNG]];
+        assert([gap colorAtX:140 y:100].alphaComponent == 0);
+        assert([gap colorAtX:140 y:520].alphaComponent == 0);
+        [test.testBoard releaseGlobally];
+        [fm removeItemAtPath:dir error:nil];
+        puts("AppKit OK: cancel, save dialog cancel, 400x200 PNG, seam, orientation, text, clipboard, file, "
+             "both");
+        if (!bind_key('A', 5)) {
+            assert(bind_key('9', 15));
+            assert(!bind_key('A', 5));
+            assert(bind_key('9', 15));
+            puts("Conflict on default key: previous binding retained");
+        }
+        printf("Displays: %lu. Preflight: %s. Control+Command+A: %s.\n",
+               (unsigned long)NSScreen.screens.count,
+               CGPreflightScreenCaptureAccess() ? "allowed" : "not granted",
+               bind_key('A', 5) ? "available" : "unavailable");
+    }
+}
+// Explicit, opt-in hardware test. Never request permission, persist pixels or open overlays.
+@interface DisplayProbe : Snips
+@end
+@implementation DisplayProbe
+- (void)fail:(NSString *)detail {
+    fprintf(stderr, "Display check failed: %s\n", detail.UTF8String);
+    exit(1);
+}
+- (void)show:(NSArray<Surface *> *)frames {
+    for (Surface *v in frames) {
+        CGImageRef image = (__bridge CGImageRef)v.pixels;
+        printf("%.0f x %.0f pt -> %zu x %zu px\n", v.desktop.size.width, v.desktop.size.height,
+               CGImageGetWidth(image), CGImageGetHeight(image));
+    }
+    exit(0);
+}
+@end
+void check_displays(void) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        if (!CGPreflightScreenCaptureAccess()) {
+            puts("Not authorized");
+            exit(2);
+        }
+        DisplayProbe *probe = [DisplayProbe new];
+        [probe begin];
+        [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:12]];
+        exit(1);
+    }
+}
+#endif

@@ -1,0 +1,15 @@
+[package]
+name = "neat-snips"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+global-hotkey = "0.11"
+
+[build-dependencies]
+cc = "1"
+
+[profile.release]
+strip = true
+lto = "thin"
