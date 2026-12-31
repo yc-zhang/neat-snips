@@ -77,7 +77,7 @@ static CGFloat density(Surface *v) {
     NSDateFormatter *formatter = [NSDateFormatter new];
     formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
     formatter.dateFormat = @"yyyyMMdd-HHmmss";
-    return [@"只截图-" stringByAppendingString:[formatter stringFromDate:NSDate.date]];
+    return [L(@"Neat Snips-", @"只截图-") stringByAppendingString:[formatter stringFromDate:NSDate.date]];
 }
 - (NSURL *)savePanel {
     NSSavePanel *dialog = [NSSavePanel savePanel];
@@ -99,9 +99,11 @@ static CGFloat density(Surface *v) {
     return [board setData:png forType:NSPasteboardTypePNG];
 }
 - (NSInteger)copyFailure:(BOOL)saved {
-    return alert(@"未能复制到剪贴板",
-                 saved ? @"PNG 已保存，重试只会复制图片。" : @"可重试复制，或改为另存 PNG。",
-                 @[ @"重试", @"另存为…", @"返回编辑" ]);
+    return alert(
+        L(@"Could not copy to the clipboard", @"未能复制到剪贴板"),
+        saved ? L(@"The PNG is saved. Retrying will only copy the image.", @"PNG 已保存，重试只会复制图片。")
+              : L(@"Try copying again or save the PNG instead.", @"可重试复制，或改为另存 PNG。"),
+        @[ L(@"Retry", @"重试"), L(@"Save As…", @"另存为…"), L(@"Back to Editing", @"返回编辑") ]);
 }
 - (void)output:(Destination)mode {
     if (self.presenting || NSIsEmptyRect(self.selection) || snapshot().dragging)
@@ -120,7 +122,9 @@ static CGFloat density(Surface *v) {
         mode = [prefs() integerForKey:@"mode"];
     NSData *png = [self png];
     if (!png) {
-        alert(@"无法生成截图", @"请缩小选区后重试。", @[ @"返回编辑" ]);
+        alert(L(@"Could not create the screenshot", @"无法生成截图"),
+              L(@"Choose a smaller area and try again.", @"请缩小选区后重试。"),
+              @[ L(@"Back to Editing", @"返回编辑") ]);
         return;
     }
     NSNumber *revision = @(snapshot().revision);
@@ -139,10 +143,16 @@ static CGFloat density(Surface *v) {
                               : 2;
             }
             if (result) {
-                NSInteger answer = alert(@"未能保存 PNG",
-                                         result == 1 ? @"已有同名文件，请换一个文件名。"
-                                                     : @"请检查文件夹是否可用、写入权限和磁盘空间。",
-                                         @[ @"重试", @"换目录", @"仅复制", @"返回编辑" ]);
+                NSInteger answer =
+                    alert(L(@"Could not save the PNG", @"未能保存 PNG"),
+                          result == 1 ? L(@"This filename already exists. Choose another name.",
+                                          @"已有同名文件，请换一个文件名。")
+                                      : L(@"Check the folder, write permissions and free space.",
+                                          @"请检查文件夹是否可用、写入权限和磁盘空间。"),
+                          @[
+                              L(@"Retry", @"重试"), L(@"Change Folder", @"换目录"),
+                              L(@"Copy Only", @"仅复制"), L(@"Back to Editing", @"返回编辑")
+                          ]);
                 if (token != self.generation || answer == 3)
                     return;
                 if (answer == 1 && mode != SaveAs && ![self chooseFolder])

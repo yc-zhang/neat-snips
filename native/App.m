@@ -41,15 +41,28 @@ void run_app(void) {
                             }];
     icon.template = YES;
     self.status.button.image = icon;
-    self.status.button.toolTip = @"只截图";
-    NSMenu *menu = [NSMenu new];
-    self.start = [menu addItemWithTitle:@"开始截图    ⌃⌘A" action:@selector(begin) keyEquivalent:@""];
-    self.start.target = self;
-    [menu addItemWithTitle:@"设置…" action:@selector(settings) keyEquivalent:@","].target = self;
-    [menu addItem:NSMenuItem.separatorItem];
-    [menu addItemWithTitle:@"退出只截图" action:@selector(terminate:) keyEquivalent:@"q"];
-    self.status.menu = menu;
+    loadLanguage();
+    [self rebuildMenu];
+    if (!CGPreflightScreenCaptureAccess() && ![prefs() boolForKey:@"offeredScreenAccess"]) {
+        [prefs() setBool:YES forKey:@"offeredScreenAccess"];
+        [self guidePermission];
+    }
     [self configure];
+}
+- (void)rebuildMenu {
+    self.status.button.toolTip = L(@"Neat Snips", @"只截图");
+    NSMenu *menu = [NSMenu new];
+    self.start = [menu addItemWithTitle:L(@"Take Screenshot", @"开始截图")
+                                 action:@selector(begin)
+                          keyEquivalent:@""];
+    self.start.target = self;
+    [menu addItemWithTitle:L(@"Settings…", @"设置…") action:@selector(settings) keyEquivalent:@","].target =
+        self;
+    [menu addItem:NSMenuItem.separatorItem];
+    [menu addItemWithTitle:L(@"Quit Neat Snips", @"退出只截图")
+                    action:@selector(terminate:)
+             keyEquivalent:@"q"];
+    self.status.menu = menu;
 }
 - (NSRect)selection {
     return snapshot().selection;
@@ -89,8 +102,35 @@ void run_app(void) {
 - (void)fail:(NSString *)detail {
     self.presenting = YES;
     [self finish];
-    alert(@"无法截图", detail, @[ @"好" ]);
+    alert(L(@"Could not capture the screen", @"无法截图"), detail, @[ L(@"OK", @"好") ]);
     self.presenting = NO;
+}
+- (void)openPrivacySettings {
+    [NSWorkspace.sharedWorkspace
+        openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?"
+                                     @"Privacy_ScreenCapture"]];
+}
+- (BOOL)guidePermission {
+    self.presenting = YES;
+    [NSApp activate];
+    NSInteger choice =
+        alert(L(@"Allow Neat Snips to capture your screen", @"允许只截图读取屏幕"),
+              L(@"In System Settings → Privacy & Security → Screen Recording, turn on Neat Snips. Reopen the "
+                @"app if prompted. Neat Snips only reads your screen when you take a screenshot.",
+                @"请在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中开启 Neat "
+                @"Snips，按提示重新打开应用。只在你按下截图时读取屏幕，用于框选和标注。"),
+              @[ L(@"Open System Settings", @"前往系统设置"), L(@"Not Now", @"稍后") ]);
+    BOOL ready = NO;
+    if (choice == 0) {
+        ready = CGRequestScreenCaptureAccess() || CGPreflightScreenCaptureAccess();
+        if (!ready) {
+            if (!self.registered && !self.busy && !self.preferences)
+                self.pendingConflict = YES;
+            [self openPrivacySettings];
+        }
+    }
+    self.presenting = NO;
+    return ready;
 }
 - (void)begin {
     if (self.busy || self.presenting || self.recording)
@@ -98,26 +138,9 @@ void run_app(void) {
     self.previous = NSWorkspace.sharedWorkspace.frontmostApplication;
     self.busy = YES;
     NSUInteger token = ++self.generation;
-    if (!CGPreflightScreenCaptureAccess()) {
-        if (alert(@"允许只截图读取屏幕？", @"只在你按下截图时读取屏幕，用于框选和标注",
-                  @[ @"继续", @"取消" ]) != 0) {
-            [self finish];
-            return;
-        }
-        if (!CGRequestScreenCaptureAccess() && !CGPreflightScreenCaptureAccess()) {
-            NSInteger action =
-                alert(@"尚未获得屏幕录制权限",
-                      @"请在系统设置中允许「Neat Snips」录制屏幕。根据系统提示退出再打开只截图。",
-                      @[ @"前往系统设置", @"重试", @"取消" ]);
-            [self finish];
-            if (!action)
-                [NSWorkspace.sharedWorkspace
-                    openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?"
-                                                 @"Privacy_ScreenCapture"]];
-            if (action == 1)
-                request_capture();
-            return;
-        }
+    if (!CGPreflightScreenCaptureAccess() && ![self guidePermission]) {
+        [self finish];
+        return;
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 180 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         if (token != self.generation)
@@ -130,8 +153,9 @@ void run_app(void) {
                                              if (token != self.generation)
                                                  return;
                                              if (!content) {
-                                                 [self
-                                                     fail:error.localizedDescription ?: @"无法读取显示器。"];
+                                                 [self fail:error.localizedDescription
+                                                                ?: L(@"Cannot access displays.",
+                                                                     @"无法读取显示器。")];
                                                  return;
                                              }
                                              [self capture:content token:token];
@@ -140,7 +164,7 @@ void run_app(void) {
     });
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         if (token == self.generation && !self.panels.count)
-            [self fail:@"截图超时，请重试。"];
+            [self fail:L(@"Capture timed out. Try again.", @"截图超时，请重试。")];
     });
 }
 - (void)capture:(SCShareableContent *)content token:(NSUInteger)token {
@@ -153,7 +177,7 @@ void run_app(void) {
             if (d.displayID == displayID)
                 display = d;
         if (!display) {
-            [self fail:@"显示器已变化，请重试。"];
+            [self fail:L(@"Displays changed. Try again.", @"显示器已变化，请重试。")];
             return;
         }
         SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:@[]];
@@ -172,7 +196,9 @@ void run_app(void) {
                          if (token != self.generation)
                              return;
                          if (!pixels) {
-                             [self fail:error.localizedDescription ?: @"没有获得画面，请重试。"];
+                             [self fail:error.localizedDescription
+                                            ?: L(@"No image was captured. Try again.",
+                                                 @"没有获得画面，请重试。")];
                              return;
                          }
                          Surface *view = [[Surface alloc]

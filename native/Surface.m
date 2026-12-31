@@ -1,62 +1,10 @@
 #import "Snips.h"
 
-static NSColor *ink(NSUInteger index) {
-    static const int colors[] = {0xFF3838, 0xFFCE24, 0x1684FF, 0x24CD65, 0xFFFFFF, 0x121212};
-    int rgb = colors[index % 6];
-    return [NSColor colorWithSRGBRed:(rgb >> 16) / 255.
-                               green:((rgb >> 8) & 255) / 255.
-                                blue:(rgb & 255) / 255.
-                               alpha:1];
+static CGFloat sizeForTool(NSInteger kind) {
+    NSInteger stored = [prefs() integerForKey:kind == 3 ? @"fontSize" : @"lineWidth"];
+    return kind == 3 ? (stored >= 10 && stored <= 96 ? stored : 20)
+                     : (stored >= 1 && stored <= 16 ? stored : 3);
 }
-
-static NSFont *labelFont(void) { return [NSFont systemFontOfSize:20 weight:NSFontWeightSemibold]; }
-
-void draw_marks(void) {
-    Snapshot state = snapshot();
-    [NSGraphicsContext saveGraphicsState];
-    NSRectClip(state.selection);
-    for (size_t i = 0; i < state.count; i++) {
-        Mark m = mark_at(i);
-        [ink(m.color) set];
-        if (m.kind == 3) {
-            NSString *title = [NSString stringWithUTF8String:m.title];
-            NSDictionary *attrs =
-                @{NSFontAttributeName : labelFont(), NSForegroundColorAttributeName : ink(m.color)};
-            [title drawAtPoint:NSMakePoint(m.from.x, m.from.y - [title sizeWithAttributes:attrs].height)
-                withAttributes:attrs];
-            continue;
-        }
-        NSBezierPath *path = [NSBezierPath bezierPath];
-        path.lineWidth = 3;
-        path.lineJoinStyle = NSLineJoinStyleRound;
-        path.lineCapStyle = NSLineCapStyleRound;
-        CGFloat dx = m.to.x - m.from.x, dy = m.to.y - m.from.y;
-        if (m.kind == 1) {
-            [path appendBezierPathWithRect:NSMakeRect(MIN(m.from.x, m.to.x), MIN(m.from.y, m.to.y), fabs(dx),
-                                                      fabs(dy))];
-            [path stroke];
-        } else {
-            CGFloat length = hypot(dx, dy);
-            if (length <= 0)
-                continue;
-            CGFloat head = MIN(15, length * 0.45);
-            dx = dx / length * head;
-            dy = dy / length * head;
-            NSPoint base = NSMakePoint(m.to.x - dx, m.to.y - dy);
-            [path moveToPoint:m.from];
-            [path lineToPoint:NSMakePoint(base.x + dx * 0.2, base.y + dy * 0.2)];
-            [path stroke];
-            [path removeAllPoints];
-            [path moveToPoint:m.to];
-            [path lineToPoint:NSMakePoint(base.x + dy * .42, base.y - dx * .42)];
-            [path lineToPoint:NSMakePoint(base.x - dy * .42, base.y + dx * .42)];
-            [path closePath];
-            [path fill];
-        }
-    }
-    [NSGraphicsContext restoreGraphicsState];
-}
-
 @implementation Panel
 - (BOOL)canBecomeKeyWindow {
     return YES;
@@ -116,12 +64,18 @@ static CGFloat fit(CGFloat value, CGFloat low, CGFloat high) { return MAX(low, M
     return NSMakePoint(round(p.x), round(p.y));
 }
 - (void)mouseDown:(NSEvent *)event {
+    BOOL writing = app().editor != nil;
     [app() endText:YES];
+    if (writing) {
+        [app() refresh];
+        return;
+    }
     [self.window makeKeyAndOrderFront:nil];
     [self.window makeFirstResponder:self];
     app().choosingColor = NO;
     NSPoint p = [self point:event];
-    uint32_t action = start_drag(p, (uint32_t)app().tool, (uint32_t)app().color, event.clickCount == 2);
+    uint32_t action = start_drag(p, (uint32_t)app().tool, (uint32_t)app().color, sizeForTool(app().tool),
+                                 event.clickCount == 2, textAt(p));
     if (action == 3)
         [app() editAt:p on:self];
     else if (action == 4)
@@ -130,16 +84,42 @@ static CGFloat fit(CGFloat value, CGFloat low, CGFloat high) { return MAX(low, M
         [app() refresh];
 }
 - (void)mouseDragged:(NSEvent *)event {
-    update_drag([self point:event], false);
+    update_drag([self point:event], false, (event.modifierFlags & NSEventModifierFlagShift) != 0);
     [app() refresh];
 }
 - (void)mouseUp:(NSEvent *)event {
     if (!snapshot().dragging)
         return;
-    update_drag([self point:event], true);
+    update_drag([self point:event], true, (event.modifierFlags & NSEventModifierFlagShift) != 0);
+    if (snapshot().selected >= 0)
+        app().tool = 0;
     [app() refresh];
 }
 - (void)keyDown:(NSEvent *)event {
+    if (snapshot().selected >= 0) {
+        CGFloat step = event.modifierFlags & NSEventModifierFlagShift ? 10 : 1;
+        switch (event.keyCode) {
+        case 51:
+        case 117:
+            edit_mark(DeleteMark, 0);
+            break;
+        case 123:
+            edit_mark(NudgeX, -step);
+            break;
+        case 124:
+            edit_mark(NudgeX, step);
+            break;
+        case 125:
+            edit_mark(NudgeY, -step);
+            break;
+        case 126:
+            edit_mark(NudgeY, step);
+            break;
+        default:
+            break;
+        }
+        [app() refresh];
+    }
     if (event.keyCode == 53)
         [app() finish];
     if (event.keyCode == 36 || event.keyCode == 76)
@@ -157,6 +137,7 @@ static CGFloat fit(CGFloat value, CGFloat low, CGFloat high) { return MAX(low, M
     if (!NSIntersectsRect(r, self.desktop))
         return;
     draw_marks();
+    drawHandles();
     NSColor *accent = [NSColor colorWithSRGBRed:.12 green:.85 blue:.68 alpha:1];
     [accent setStroke];
     [NSBezierPath strokeRect:NSInsetRect(r, -0.5, -0.5)];
@@ -206,26 +187,75 @@ static CGFloat fit(CGFloat value, CGFloat low, CGFloat high) { return MAX(low, M
 @end
 
 @implementation Snips (Editing)
+- (Mark)style {
+    if (self.editor)
+        return (Mark){.kind = 3, .size = self.editSize, .color = (uint32_t)self.editColor};
+    NSInteger index = snapshot().selected;
+    if (index >= 0)
+        return mark_at(index);
+    return (Mark){.kind = (uint32_t)self.tool, .size = sizeForTool(self.tool), .color = (uint32_t)self.color};
+}
 - (void)toolClick:(NSButton *)sender {
-    [self endText:YES];
     NSInteger action = sender.tag;
+    Mark style = self.style;
     self.choosingColor = action == 4 && !self.choosingColor;
-    if (action >= 10) {
+    if (action >= 10 && action <= 15) {
         self.color = action - 10;
         [prefs() setInteger:self.color forKey:@"color"];
-    } else if (action <= 3)
-        self.tool = self.tool == action ? 0 : action;
-    else if (action == 5)
-        undo_mark();
-    else if (action == 6) {
-        [self output:SaveAs];
-        return;
-    } else if (action == 7) {
-        [self finish];
-        return;
-    } else if (action == 8) {
-        [self output:UseDefaults];
-        return;
+        if (self.editor) {
+            self.editColor = self.color;
+            self.editor.textColor = ink(self.color);
+            self.editor.insertionPointColor = ink(self.color);
+            self.editor.backgroundColor = [NSColor colorWithWhite:self.color == 5 ? 1 : 0 alpha:.25];
+        } else
+            edit_mark(Recolor, self.color);
+    } else if (action == 20 || action == 21) {
+        BOOL text = style.kind == 3;
+        CGFloat size =
+            fit(style.size + (action == 20 ? -1 : 1) * (text ? 2 : 1), text ? 10 : 1, text ? 96 : 16);
+        [prefs() setInteger:(NSInteger)size forKey:text ? @"fontSize" : @"lineWidth"];
+        if (self.editor) {
+            self.editSize = size;
+            self.editor.font = labelFont(size);
+            NSRect f = self.editor.frame;
+            CGFloat height = ceil(size * 1.6);
+            f.origin.y = NSMaxY(f) - height;
+            f.size.height = height;
+            self.editor.frame = f;
+        } else
+            edit_mark(ResizeMark, size);
+    } else if (action == 22)
+        edit_mark(ReverseArrow, 0);
+    else if (action == 23)
+        edit_mark(DeleteMark, 0);
+    else if (action == 24) {
+        for (Panel *panel in self.panels) {
+            Surface *v = (Surface *)panel.contentView;
+            if (NSPointInRect(style.from, v.desktop)) {
+                [panel makeKeyAndOrderFront:nil];
+                [self editAt:style.from on:v];
+                return;
+            }
+        }
+    } else if (action == 5 && self.editor)
+        [self.editor.undoManager undo];
+    else if (action != 4) {
+        [self endText:action != 7];
+        if (action <= 3) {
+            deselect();
+            self.tool = self.tool == action ? 0 : action;
+        } else if (action == 5)
+            undo_mark();
+        else if (action == 6) {
+            [self output:SaveAs];
+            return;
+        } else if (action == 7) {
+            [self finish];
+            return;
+        } else if (action == 8) {
+            [self output:UseDefaults];
+            return;
+        }
     }
     [self refresh];
 }
@@ -233,11 +263,12 @@ static CGFloat fit(CGFloat value, CGFloat low, CGFloat high) { return MAX(low, M
     [self.toolbar removeFromSuperview];
     self.toolbar = nil;
     NSRect r = self.selection;
-    if (NSIsEmptyRect(r) || snapshot().dragging || self.editor)
+    Snapshot state = snapshot();
+    if (NSIsEmptyRect(r) || state.dragging)
         return;
     Surface *host = nil;
-    for (Panel *p in self.panels) {
-        Surface *v = (Surface *)p.contentView;
+    for (Panel *panel in self.panels) {
+        Surface *v = (Surface *)panel.contentView;
         if (!NSIntersectsRect(r, v.desktop))
             continue;
         if (!host || NSMaxX(v.desktop) > NSMaxX(host.desktop) ||
@@ -246,79 +277,155 @@ static CGFloat fit(CGFloat value, CGFloat low, CGFloat high) { return MAX(low, M
     }
     if (!host)
         return;
+    Mark style = self.style;
+    BOOL selected = state.selected >= 0 && !self.editor;
+    NSMutableArray *tags = [@[ @0, @1, @2, @3, @4 ] mutableCopy];
+    if (style.kind)
+        [tags addObjectsFromArray:@[ @20, @25, @21 ]];
+    if (selected && style.kind == 2)
+        [tags addObject:@22];
+    if (selected && style.kind == 3)
+        [tags addObject:@24];
+    if (selected)
+        [tags addObject:@23];
+    [tags addObjectsFromArray:@[ @5, @6, @7, @8 ]];
     NSRect safe = safeArea(host);
-    CGFloat w = MIN(316, safe.size.width), h = self.choosingColor ? 80 : 44;
+    CGFloat w = MIN(tags.count * 34 + 12, NSWidth(safe)), h = self.choosingColor ? 80 : 44;
     CGFloat x = fit(NSMaxX(r) - w, NSMinX(safe), NSMaxX(safe) - w);
     CGFloat y = NSMinY(r) - h - 10;
     if (y < NSMinY(safe))
         y = NSMaxY(r) + 10;
     if (y + h > NSMaxY(safe))
         y = NSMinY(safe);
-    NSRect frame = NSMakeRect(x - NSMinX(host.desktop), y - NSMinY(host.desktop), w, h);
-    self.toolbar = [[Strip alloc] initWithFrame:frame];
+    self.toolbar =
+        [[Strip alloc] initWithFrame:NSMakeRect(x - NSMinX(host.desktop), y - NSMinY(host.desktop), w, h)];
     [host addSubview:self.toolbar];
-    NSArray *icons = @[
-        @"cursorarrow", @"rectangle", @"arrow.up.right", @"textformat", @"circle.fill",
-        @"arrow.uturn.backward", @"square.and.arrow.down", @"xmark", @"checkmark.circle.fill"
+    NSDictionary *icons = @{
+        @0 : @"cursorarrow",
+        @1 : @"rectangle",
+        @2 : @"arrow.up.right",
+        @3 : @"textformat",
+        @4 : @"circle.fill",
+        @5 : @"arrow.uturn.backward",
+        @6 : @"square.and.arrow.down",
+        @7 : @"xmark",
+        @8 : @"checkmark.circle.fill",
+        @20 : @"minus",
+        @21 : @"plus",
+        @22 : @"arrow.left.arrow.right",
+        @23 : @"trash",
+        @24 : @"pencil"
+    };
+    NSDictionary *names = @{
+        @0 : L(@"Select and move", @"选择与移动"),
+        @1 : L(@"Rectangle", @"矩形"),
+        @2 : L(@"Arrow · Shift to snap", @"箭头 · 按住 Shift 吸附角度"),
+        @3 : L(@"Text · Double-click to edit", @"文字 · 双击已有文字可编辑"),
+        @4 : L(@"Color", @"颜色"),
+        @5 : L(@"Undo ⌘Z", @"撤销 ⌘Z"),
+        @6 : L(@"Save As ⌘S", @"另存为 ⌘S"),
+        @7 : L(@"Cancel Esc", @"取消 Esc"),
+        @8 : L(@"Done ↩", @"完成 ↩"),
+        @20 : style.kind == 3 ? L(@"Smaller text", @"减小字号") : L(@"Thinner line", @"减小线宽"),
+        @21 : style.kind == 3 ? L(@"Larger text", @"增大字号") : L(@"Thicker line", @"增大线宽"),
+        @22 : L(@"Reverse arrow", @"反转箭头"),
+        @23 : L(@"Delete selected annotation", @"删除所选标注"),
+        @24 : L(@"Edit text", @"编辑文字")
+    };
+    NSArray *colors = @[
+        L(@"Red", @"红色"), L(@"Yellow", @"黄色"), L(@"Blue", @"蓝色"), L(@"Green", @"绿色"),
+        L(@"White", @"白色"), L(@"Black", @"黑色")
     ];
-    NSArray *names = @[
-        @"选择与移动", @"矩形", @"箭头", @"文字", @"颜色", @"撤销 ⌘Z", @"另存为 ⌘S", @"取消 Esc", @"完成 ↩"
-    ];
-    for (int i = 0; i < (self.choosingColor ? 16 : 9); i++) {
-        if (i == 9)
+    NSUInteger count = tags.count;
+    if (self.choosingColor)
+        [tags addObjectsFromArray:@[ @10, @11, @12, @13, @14, @15 ]];
+    for (NSUInteger i = 0; i < tags.count; i++) {
+        NSNumber *key = tags[i];
+        NSInteger tag = key.integerValue;
+        BOOL swatch = i >= count;
+        CGFloat unit = (w - 12) / (swatch ? 6 : count);
+        NSRect frame = NSMakeRect(6 + (swatch ? i - count : i) * unit, swatch ? 43 : 6, unit, 32);
+        if (tag == 25) {
+            NSTextField *number =
+                [NSTextField labelWithString:[NSString stringWithFormat:@"%.0f", style.size]];
+            number.font = [NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightMedium];
+            number.alignment = NSTextAlignmentCenter;
+            number.textColor = NSColor.whiteColor;
+            number.frame = NSInsetRect(frame, 0, 7);
+            number.toolTip = style.kind == 3 ? L(@"Font size (pt)", @"字号（点）")
+                                             : L(@"Stroke width (pt)", @"线宽（点）");
+            [self.toolbar addSubview:number];
             continue;
-        BOOL swatch = i >= 10;
-        NSString *label =
-            swatch ? @[ @"红色", @"黄色", @"蓝色", @"绿色", @"白色", @"黑色" ][i - 10] : names[i];
+        }
+        NSString *label = swatch ? colors[tag - 10] : names[key];
         NSString *symbol =
-            swatch ? (self.color == i - 10 ? @"checkmark.circle.fill" : @"circle.fill") : icons[i];
+            swatch ? (style.color == tag - 10 ? @"checkmark.circle.fill" : @"circle.fill") : icons[key];
         NSImage *image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:label];
         NSButton *b = [NSButton buttonWithImage:image target:self action:@selector(toolClick:)];
-        b.tag = i;
+        b.tag = tag;
         b.toolTip = label;
         b.bordered = NO;
-        CGFloat unit = (w - 10) / (swatch ? 6 : 9);
-        b.frame = NSMakeRect(5 + (swatch ? i - 10 : i) * unit, swatch ? 43 : 6, unit, 32);
+        b.frame = frame;
         b.imageScaling = NSImageScaleProportionallyDown;
-        b.contentTintColor = swatch   ? ink(i - 10)
-                             : i == 4 ? ink(self.color)
-                             : i == 8 ? [NSColor systemMintColor]
-                                      : NSColor.whiteColor;
+        b.contentTintColor = swatch     ? ink(tag - 10)
+                             : tag == 4 ? ink(style.color)
+                             : tag == 8 ? NSColor.systemMintColor
+                                        : NSColor.whiteColor;
         b.refusesFirstResponder = YES;
-        if (i == self.tool || (i == 4 && self.choosingColor)) {
+        BOOL black = (swatch && tag == 15) || (tag == 4 && style.color == 5);
+        if (tag == (self.editor ? 3 : self.tool) || (tag == 4 && self.choosingColor) || black) {
             b.wantsLayer = YES;
             b.layer.cornerRadius = 6;
-            b.layer.backgroundColor = [NSColor colorWithWhite:1 alpha:.19].CGColor;
+            b.layer.backgroundColor = [NSColor colorWithWhite:1 alpha:black ? .4 : .19].CGColor;
         }
-        if (i == 5)
-            b.enabled = snapshot().count > 0;
+        if (tag == 5)
+            b.enabled = state.canUndo || self.editor != nil;
+        if (tag == 20)
+            b.enabled = style.size > (style.kind == 3 ? 10 : 1);
+        if (tag == 21)
+            b.enabled = style.size < (style.kind == 3 ? 96 : 16);
         [self.toolbar addSubview:b];
     }
 }
 - (void)editAt:(NSPoint)p on:(Surface *)surface {
+    NSInteger index = snapshot().selected;
+    Mark mark = index >= 0 ? mark_at(index) : (Mark){0};
+    self.replacing = mark.kind == 3;
+    self.editSize = self.replacing ? mark.size : sizeForTool(3);
+    self.editColor = self.replacing ? mark.color : self.color;
     NSRect box = NSIntersectionRect(self.selection, surface.desktop);
-    p.y = MIN(NSMaxY(box), MAX(p.y + 13, NSMinY(box) + 26));
-    p.x = MAX(NSMinX(box), MIN(p.x, NSMaxX(box) - 32));
+    CGFloat height = ceil(self.editSize * 1.6);
+    if (self.replacing)
+        p = mark.from;
+    else {
+        p.y = MIN(NSMaxY(box), MAX(p.y + height * .45, NSMinY(box) + height));
+        p.x = MAX(NSMinX(box), MIN(p.x, NSMaxX(box) - MAX(32, self.editSize * 2)));
+    }
     self.insertion = p;
-    NSRect f = NSMakeRect(p.x - NSMinX(surface.desktop), p.y - NSMinY(surface.desktop) - 28,
-                          MAX(32, NSMaxX(box) - p.x), 28);
+    NSPoint displayed = NSMakePoint(MAX(NSMinX(box), p.x), MIN(NSMaxY(box), p.y));
+    NSRect f =
+        NSMakeRect(displayed.x - NSMinX(surface.desktop), displayed.y - NSMinY(surface.desktop) - height,
+                   MAX(32, NSMaxX(box) - displayed.x), height);
     NSTextView *text = [[NSTextView alloc] initWithFrame:f];
     text.richText = NO;
+    if (self.replacing)
+        text.string = [NSString stringWithUTF8String:mark.title];
     text.allowsUndo = YES;
-    text.font = labelFont();
-    text.textColor = ink(self.color);
+    text.font = labelFont(self.editSize);
+    text.textColor = ink(self.editColor);
     text.insertionPointColor = text.textColor;
     text.textContainer.lineFragmentPadding = 0;
     text.textContainer.maximumNumberOfLines = 1;
     text.verticallyResizable = NO;
-    text.backgroundColor = [NSColor colorWithWhite:self.color == 5 ? 1 : 0 alpha:.25];
+    text.backgroundColor = [NSColor colorWithWhite:self.editColor == 5 ? 1 : 0 alpha:.25];
     text.automaticSpellingCorrectionEnabled = NO;
     text.automaticTextReplacementEnabled = NO;
     text.delegate = self;
     self.editor = text;
-    [self refresh];
     [surface addSubview:text];
+    [self refresh];
     [surface.window makeFirstResponder:text];
+    [text setSelectedRange:NSMakeRange(text.string.length, 0)];
 }
 - (BOOL)textView:(NSTextView *)textView doCommandBySelector:(SEL)command {
     if (textView.hasMarkedText)
@@ -337,13 +444,16 @@ static CGFloat fit(CGFloat value, CGFloat low, CGFloat high) { return MAX(low, M
         return;
     self.editor = nil;
     text.delegate = nil;
-    if (commit && text.string.length) {
+    if (commit) {
         NSString *line =
             [[text.string componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]
                 componentsJoinedByString:@" "];
-        add_text(self.insertion, (uint32_t)self.color, line.UTF8String);
+        add_text(self.insertion, (uint32_t)self.editColor, self.editSize, line.UTF8String, self.replacing);
     }
     [text.window makeFirstResponder:text.superview];
     [text removeFromSuperview];
+    self.tool = 0;
+    self.replacing = NO;
+    self.choosingColor = NO;
 }
 @end

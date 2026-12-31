@@ -2,6 +2,12 @@
 #import "Snips.h"
 #include <assert.h>
 
+@interface Snips (TestUI)
+- (void)buildSettings;
+- (void)updateSettings;
+- (void)toolClick:(NSButton *)sender;
+@end
+
 @interface TestApp : Snips
 @property (strong) NSPasteboard *testBoard;
 @property BOOL failNextCopy;
@@ -57,16 +63,61 @@ static Surface *fixture(TestApp *test, NSRect frame, int scale, NSColor *color) 
 }
 
 static void drag(NSPoint a, NSPoint b, int tool) {
-    start_drag(a, tool, 0, false);
-    update_drag(b, true);
+    start_drag(a, tool, 0, 3, false, -1);
+    update_drag(b, true, false);
 }
 
+static void checkLanguages(TestApp *test) {
+    assert(!useChinese(0, @"en-CN") && useChinese(0, @"zh-Hans-CN"));
+    assert(useChinese(0, @"zh-Hant-HK") && !useChinese(0, @"fr-FR"));
+    assert(!useChinese(1, @"zh-CN") && useChinese(2, @"en-US"));
+    test.preferences = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 438, 280)
+                                                   styleMask:NSWindowStyleMaskTitled
+                                                     backing:NSBackingStoreBuffered
+                                                       defer:NO];
+    for (int language = 1; language <= 2; language++) {
+        [prefs() setVolatileDomain:@{
+            @"language" : @(language),
+            @"mode" : @(language == 1 ? 0 : 2),
+            @"key" : @"A",
+            @"flags" : @5,
+            @"folder" : @"/tmp/Neat Snips"
+        }
+                           forName:NSArgumentDomain];
+        loadLanguage();
+        [test rebuildMenu];
+        [test buildSettings];
+        [test updateSettings];
+        assert([test.start.title isEqual:language == 1 ? @"Take Screenshot" : @"开始截图"]);
+        assert(test.folder.hidden == (language == 1));
+        NSView *body = test.preferences.contentView;
+        for (NSView *view in body.subviews)
+            if (!view.hidden)
+                assert(NSContainsRect(body.bounds, view.frame));
+        if (getenv("SNIPS_PREVIEW")) {
+            NSBitmapImageRep *rep = [body bitmapImageRepForCachingDisplayInRect:body.bounds];
+            [body cacheDisplayInRect:body.bounds toBitmapImageRep:rep];
+            [NSGraphicsContext saveGraphicsState];
+            NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+            [test.preferences.backgroundColor setFill];
+            NSRectFillUsingOperation(body.bounds, NSCompositingOperationDestinationOver);
+            [NSGraphicsContext restoreGraphicsState];
+            [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
+                writeToFile:[NSString stringWithFormat:@"target/settings-%d.png", language]
+                 atomically:YES];
+        }
+        [prefs() removeVolatileDomainForName:NSArgumentDomain];
+    }
+    test.preferences = nil;
+    loadLanguage();
+}
 void integration_test(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
         TestApp *test = [TestApp new];
         NSApp.delegate = test;
+        checkLanguages(test);
         test.testBoard = [NSPasteboard pasteboardWithUniqueName];
         test.panels = [NSMutableArray array];
         NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
@@ -81,7 +132,7 @@ void integration_test(void) {
             drag(NSMakePoint(100, 100), NSMakePoint(-100, 0), 0);
             drag(NSMakePoint(-40, 20), NSMakePoint(40, 80), 1);
             [test refresh];
-            assert(test.toolbar.subviews.count == 9);
+            assert(test.toolbar.subviews.count >= 9);
             if (i == 0) {
                 [test output:SaveAs];
                 assert(test.panels.count == 2 && snapshot().count == 1);
@@ -132,7 +183,7 @@ void integration_test(void) {
         test.editor.string = @"取消";
         [test textView:test.editor doCommandBySelector:@selector(cancelOperation:)];
         assert(!test.editor && snapshot().count == 2);
-        add_text(NSMakePoint(200, 260), 0, "看这里");
+        add_text(NSMakePoint(200, 260), 0, 20, "看这里", false);
         [test refresh];
         if (getenv("SNIPS_PREVIEW")) {
             NSBitmapImageRep *rep = [right bitmapImageRepForCachingDisplayInRect:right.bounds];
@@ -140,6 +191,20 @@ void integration_test(void) {
             [[rep representationUsingType:NSBitmapImageFileTypePNG
                                properties:@{}] writeToFile:@"target/preview.png" atomically:YES];
         }
+        NSPoint hit = NSMakePoint(225, 245);
+        assert(textAt(hit) == 2);
+        assert(start_drag(hit, 0, 0, 3, true, textAt(hit)) == 3);
+        [test editAt:hit on:right];
+        assert([test.editor.string isEqual:@"看这里"]);
+        test.editor.string = @"New label";
+        [test textView:test.editor doCommandBySelector:@selector(insertNewline:)];
+        assert(snapshot().count == 3 && strcmp(mark_at(2).title, "New label") == 0);
+        [test editAt:hit on:right];
+        test.editor.string = @"Discard";
+        [test textView:test.editor doCommandBySelector:@selector(cancelOperation:)];
+        assert(strcmp(mark_at(2).title, "New label") == 0);
+        undo_mark();
+        assert(strcmp(mark_at(2).title, "看这里") == 0);
         [test output:Clipboard];
         NSBitmapImageRep *gap =
             [[NSBitmapImageRep alloc] initWithData:[test.testBoard dataForType:NSPasteboardTypePNG]];
@@ -147,7 +212,8 @@ void integration_test(void) {
         assert([gap colorAtX:140 y:520].alphaComponent == 0);
         [test.testBoard releaseGlobally];
         [fm removeItemAtPath:dir error:nil];
-        puts("AppKit OK: cancel, save dialog cancel, 400x200 PNG, seam, orientation, text, clipboard, file, "
+        puts("AppKit OK: languages, edit/undo text, cancel, save dialog cancel, 400x200 PNG, seam, "
+             "orientation, text, clipboard, file, "
              "both");
         if (!bind_key('A', 5)) {
             assert(bind_key('9', 15));

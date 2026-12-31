@@ -1,25 +1,40 @@
 #import <AppKit/AppKit.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 
+BOOL useChinese(NSInteger language, NSString *primary);
+void loadLanguage(void);
+NSString *L(NSString *en, NSString *zh);
 bool bind_key(uint8_t key, uint32_t mods);
 typedef struct {
     CGPoint from, to;
     uint32_t kind, color;
+    double size;
     const char *title;
 } Mark;
 typedef struct {
     CGRect selection;
     size_t count;
     uint64_t revision;
-    bool dragging;
+    NSInteger selected;
+    bool dragging, canUndo;
 } Snapshot;
 Snapshot snapshot(void);
 void reset_editor(void);
-uint32_t start_drag(CGPoint point, uint32_t tool, uint32_t color, bool twice);
-void update_drag(CGPoint point, bool end);
+uint32_t start_drag(CGPoint point, uint32_t tool, uint32_t color, double size, bool twice, NSInteger textHit);
+void update_drag(CGPoint point, bool end, bool snap);
+typedef NS_ENUM(uint32_t, EditOperation) {
+    Recolor = 1,
+    ResizeMark,
+    ReverseArrow,
+    DeleteMark,
+    NudgeX,
+    NudgeY
+};
+void deselect(void);
+void edit_mark(uint32_t operation, double value);
 void undo_mark(void);
 Mark mark_at(size_t index);
-void add_text(CGPoint p, uint32_t color, const char *text);
+void add_text(CGPoint p, uint32_t color, double size, const char *text, bool replace);
 void draw_marks(void);
 typedef NS_ENUM(NSInteger, Destination) { UseDefaults = -1, Clipboard, File, Both, SaveAs };
 static inline NSUserDefaults *prefs(void) { return NSUserDefaults.standardUserDefaults; }
@@ -46,6 +61,9 @@ static inline NSUserDefaults *prefs(void) { return NSUserDefaults.standardUserDe
 @property (strong) NSView *toolbar;
 @property (strong) NSTextView *editor;
 @property NSPoint insertion;
+@property BOOL replacing;
+@property CGFloat editSize;
+@property NSInteger editColor;
 @property BOOL choosingColor;
 @property BOOL presenting;
 @property (strong) NSNumber *savedRevision;
@@ -55,7 +73,12 @@ static inline NSUserDefaults *prefs(void) { return NSUserDefaults.standardUserDe
 @property (strong) NSButton *folder;
 @property BOOL recording;
 @property BOOL registered;
+@property (strong) NSButton *privacy;
+@property BOOL pendingConflict;
 - (void)begin;
+- (BOOL)guidePermission;
+- (void)openPrivacySettings;
+- (void)rebuildMenu;
 - (void)finish;
 - (void)refresh;
 
@@ -95,3 +118,8 @@ Tile plan_tile(CGRect selection, CGRect screen, double sourceScale, double outpu
 - (CGImageRef)render CF_RETURNS_RETAINED;
 @end
 int save_png(const char *path, const char *stem, const uint8_t *bytes, size_t len);
+
+NSFont *labelFont(CGFloat size);
+NSColor *ink(NSUInteger index);
+NSInteger textAt(NSPoint point);
+void drawHandles(void);
