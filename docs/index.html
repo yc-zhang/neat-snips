@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Neat Snips · 只截图 — 不用登微信的 Mac 截图工具</title>
-  <meta name="description" content="一款为经常换 Mac 工作的人做的本地截图工具。按 ⌃⌘A，框选、标注、粘贴。不用登录，支持多屏。">
+  <meta name="description" content="一款为经常换 Mac 工作的人做的本地截图工具。按 ⌃⌘A，框选、标注、三档打码、粘贴。不用登录，支持多屏。">
   <meta name="theme-color" content="#fafbf7">
   <meta property="og:title" content="Neat Snips · 只截图">
   <meta property="og:description" content="换台 Mac，还是熟悉的 ⌃⌘A。">
   <meta property="og:image" content="https://yc-zhang.github.io/neat-snips/assets/share.png">
   <meta property="og:url" content="https://yc-zhang.github.io/neat-snips/">
   <link rel="icon" href="assets/app.png">
-  <link rel="stylesheet" href="style.css">
-  <script src="demo.js" defer></script>
+  <link rel="stylesheet" href="style.css?v=0.3.0">
+  <script src="demo.js?v=0.3.0" defer></script>
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" class="sprites" aria-hidden="true">
@@ -39,8 +39,8 @@
         <h1>只<span class="target">截图<i></i><i></i></span>，<br>不用登微信。</h1>
         <p>我把在微信里用惯的截图方式，做成了一个独立的 Mac 菜单栏工具。换台电脑，还是熟悉的 <strong>⌃⌘A</strong>。</p>
         <div class="actions">
-          <a class="primary" href="https://github.com/yc-zhang/neat-snips/releases/download/v0.2.1/Neat-Snips-0.2.1.dmg"><svg><use href="#download"/></svg>下载 Mac 版</a>
-          <a class="version" href="https://github.com/yc-zhang/neat-snips/releases/tag/v0.2.1">v0.2.1 · 2.3 MB <svg><use href="#external"/></svg></a>
+          <a class="primary" href="https://github.com/yc-zhang/neat-snips/releases/download/v0.3.0/Neat-Snips-0.3.0.dmg"><svg><use href="#download"/></svg>下载 Mac 版</a>
+          <a class="version" href="https://github.com/yc-zhang/neat-snips/releases/tag/v0.3.0">v0.3.0 · 2.3 MB <svg><use href="#external"/></svg></a>
         </div>
         <div class="meta">macOS 14+　·　Apple Silicon 和 Intel</div>
         <a class="notice" href="#signing">开发版尚未公证，安装前请看说明 ↗</a>
@@ -54,6 +54,7 @@
             <svg viewBox="0 0 24 24"><rect x="1" y="6" width="19" height="12" rx="3"/><rect x="4" y="9" width="12" height="6" rx=".5" fill="currentColor" stroke="none"/><path d="M23 11v2"/></svg> 10:24
           </div>
           <div class="selection">
+            <canvas class="mosaic" hidden aria-hidden="true"></canvas>
             <span class="dimensions"></span>
             <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
             <svg viewBox="0 0 480 270" class="ink" aria-hidden="true">
@@ -67,6 +68,7 @@
             <button type="button" data-tool="box" title="矩形" aria-label="矩形"><svg><use href="#rect"/></svg></button>
             <button type="button" data-tool="arrow" title="箭头" aria-label="箭头"><svg><use href="#external"/></svg></button>
             <button type="button" data-tool="label" title="文字" aria-label="文字">Aa</button>
+            <button type="button" data-tool="mosaic" title="马赛克 · 点击切换细、中、粗、关闭" aria-label="切换马赛克粒度"><svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 2h5v5H2zM9.5 2h5v5h-5zM17 2h5v5h-5zM2 9.5h5v5H2zM9.5 9.5h5v5h-5zM17 9.5h5v5h-5zM2 17h5v5H2zM9.5 17h5v5h-5zM17 17h5v5h-5z"/></svg></button>
             <button type="button" data-tool="color" title="换颜色" aria-label="换颜色"><span></span></button>
             <em></em>
             <button type="button" data-tool="undo" title="撤销" aria-label="撤销"><svg><use href="#undo"/></svg></button>
@@ -75,7 +77,7 @@
           <canvas hidden aria-label="截图预览"></canvas>
         </div>
         <figcaption>
-          <span id="tip" aria-live="polite">拖动试试框选，点工具栏切换标注</span>
+          <span id="tip" aria-live="polite">拖动框选，点九宫格试试三档打码</span>
           <button type="button" id="reset"><svg><use href="#reset-icon"/></svg>重置演示</button>
         </figcaption>
       </figure>
@@ -91,8 +93,8 @@
         <div>
           <h2>我只是想截张图。</h2>
           <p>我经常在不同地方换着 Mac 工作。微信没法在我用的几台 Mac 上同时保持登录。每次换到另一台电脑，文档写到一半，习惯性地按下 ⌃⌘A，什么也没发生。</p>
-          <p>为了截张图，还得掏手机扫码，再把另一台 Mac 上的微信挤下线。我就想，干脆把聊天那部分全去掉，只留截图，多好。</p>
-          <p>于是我按自己用惯的方式，从头写了 Neat Snips。因为是给自己用的，所以只做了 Mac 版。如果你也有一样的烦恼，欢迎拿去用。</p>
+          <p>为了截张图，还得掏手机扫码，再把另一台 Mac 上的微信挤下线。我就想，要是不用登录微信，也能按原来的习惯截图就好了。</p>
+          <p>于是我从头写了 Neat Snips。因为是给自己用的，所以只做了 Mac 版。如果你也有一样的烦恼，欢迎拿去用。</p>
           <span class="byline">— Yuchen</span>
         </div>
       </div>
@@ -101,13 +103,13 @@
       <div>
         <h2>在 Mac 上安装。</h2>
         <p>不用注册，截图和标注都留在本机。<br>支持中英文，默认跟随系统语言。</p>
-        <a class="textlink" href="https://github.com/yc-zhang/neat-snips/releases/download/v0.2.1/Neat-Snips-0.2.1.dmg">下载 Neat Snips 0.2.1 <svg><use href="#download"/></svg></a>
+        <a class="textlink" href="https://github.com/yc-zhang/neat-snips/releases/download/v0.3.0/Neat-Snips-0.3.0.dmg">下载 Neat Snips 0.3.0 <svg><use href="#download"/></svg></a>
       </div>
       <div>
         <ol>
           <li><h3>拖进「应用程序」</h3><p>打开 DMG，把左边的 Neat Snips 拖到右边的 Applications 文件夹。启动后，在菜单栏找 <svg><use href="#focus"/></svg> 取景框图标。</p></li>
           <li><h3>允许读取屏幕</h3><p>按提示前往「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」，允许 Neat Snips，按系统提示重开应用。</p></li>
-          <li><h3>按 ⌃⌘A，框选后回车</h3><p>可以跨屏拖选，画框、加箭头、双击改字。按回车复制，再按 ⌘V 粘贴。想保存 PNG，按 ⌘S。</p></li>
+          <li><h3>按 ⌃⌘A，框选后回车</h3><p>可以跨屏拖选，画框、加箭头、双击改字。点九宫格图标，选细、中、粗，拖动框选就能打码。按回车复制，再按 ⌘V 粘贴。想保存 PNG，按 ⌘S。</p></li>
         </ol>
         <details id="signing" open>
           <summary>为什么 macOS 可能会拦截打开？</summary>

@@ -23,6 +23,8 @@ static NSRect boundsOfMark(Mark m) {
 NSInteger textAt(NSPoint p) {
     for (NSInteger i = (NSInteger)snapshot().count - 1; i >= 0; i--) {
         Mark m = mark_at(i);
+        if (m.kind == Mosaic && NSPointInRect(p, boundsOfMark(m)))
+            return -1;
         if (m.kind == 3 && NSPointInRect(p, NSInsetRect(boundsOfMark(m), -3, -3)))
             return i;
     }
@@ -57,7 +59,59 @@ static void drawArrow(Mark m) {
     [shape transformUsingAffineTransform:t];
     [shape fill];
 }
-void draw_marks(void) {
+// Work in the composed RGBA bitmap, in annotation order. A block can straddle
+// displays, and overlapping mosaics only sample previously composited pixels.
+static BOOL pixelate(CGContextRef c, Mark mark) {
+    if (!c)
+        return NO;
+    size_t width = CGBitmapContextGetWidth(c), height = CGBitmapContextGetHeight(c);
+    // Device coordinates already use the bitmap's top-left origin.
+    CGRect rect = CGContextConvertRectToDeviceSpace(c, boundsOfMark(mark));
+    rect = CGRectIntersection(CGRectIntegral(rect), CGRectMake(0, 0, width, height));
+    if (CGRectIsEmpty(rect))
+        return YES;
+    CGContextFlush(c);
+    uint8_t *data = CGBitmapContextGetData(c);
+    if (!data)
+        return NO;
+    size_t stride = CGBitmapContextGetBytesPerRow(c);
+    size_t left = CGRectGetMinX(rect), top = CGRectGetMinY(rect);
+    size_t w = CGRectGetWidth(rect), h = CGRectGetHeight(rect);
+    CGFloat step = MAX(1, CGContextConvertSizeToDeviceSpace(c, CGSizeMake(mark.size, 0)).width);
+    // Distribute the remainder across cells so no thin, unfiltered strip is left at the edge.
+    size_t cols = MAX(1, lround(w / step)), rows = MAX(1, lround(h / step));
+    for (size_t j = 0; j < rows; j++) {
+        size_t y0 = top + h * j / rows, y1 = top + h * (j + 1) / rows;
+        for (size_t i = 0; i < cols; i++) {
+            size_t x0 = left + w * i / cols, x1 = left + w * (i + 1) / cols;
+            size_t r = 0, g = 0, b = 0, alpha = 0;
+            for (size_t y = y0; y < y1; y++) {
+                uint8_t *p = data + y * stride + x0 * 4;
+                for (size_t x = x0; x < x1; x++, p += 4) {
+                    r += p[0];
+                    g += p[1];
+                    b += p[2];
+                    alpha += p[3];
+                }
+            }
+            if (!alpha)
+                continue;
+            uint8_t red = r * 255 / alpha, green = g * 255 / alpha, blue = b * 255 / alpha;
+            for (size_t y = y0; y < y1; y++) {
+                uint8_t *p = data + y * stride + x0 * 4;
+                for (size_t x = x0; x < x1; x++, p += 4) {
+                    // Preserve transparent gaps in staggered multi-display captures.
+                    p[0] = red * p[3] / 255;
+                    p[1] = green * p[3] / 255;
+                    p[2] = blue * p[3] / 255;
+                }
+            }
+        }
+    }
+    return YES;
+}
+BOOL draw_marks(CGContextRef bitmap) {
+    BOOL success = YES;
     Snapshot state = snapshot();
     [NSGraphicsContext saveGraphicsState];
     NSRectClip(state.selection);
@@ -65,6 +119,13 @@ void draw_marks(void) {
         if (app().editor && app().replacing && i == state.selected)
             continue;
         Mark m = mark_at(i);
+        if (m.kind == Mosaic) {
+            if (!pixelate(bitmap, m)) {
+                success = NO;
+                break;
+            }
+            continue;
+        }
         [ink(m.color) set];
         if (m.kind == 3) {
             [[NSString stringWithUTF8String:m.title] drawAtPoint:boundsOfMark(m).origin
@@ -78,6 +139,7 @@ void draw_marks(void) {
             drawArrow(m);
     }
     [NSGraphicsContext restoreGraphicsState];
+    return success;
 }
 static void handle(NSPoint p) {
     NSBezierPath *dot = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(p.x - 4, p.y - 4, 8, 8)];
@@ -88,16 +150,35 @@ static void handle(NSPoint p) {
 }
 void drawHandles(void) {
     Snapshot s = snapshot();
-    if (s.selected < 0 || s.dragging || app().editor)
+    // Even on a solid background, show the exact extent while dragging a mosaic.
+    NSInteger index = s.selected;
+    if (s.dragging && index < 0 && app().tool == Mosaic)
+        index = (NSInteger)s.count - 1;
+    if (index < 0 || app().editor)
+        return;
+    Mark m = mark_at(index);
+    if (s.dragging && m.kind != Mosaic)
         return;
     [NSGraphicsContext saveGraphicsState];
     NSRectClip(NSInsetRect(s.selection, -4, -4));
     [[NSColor colorWithSRGBRed:.02 green:.47 blue:.69 alpha:1] setStroke];
-    Mark m = mark_at(s.selected);
+    if (m.kind == Mosaic) {
+        NSBezierPath *outline = [NSBezierPath bezierPathWithRect:boundsOfMark(m)];
+        [outline stroke];
+        CGFloat dashes[] = {4, 4};
+        [outline setLineDash:dashes count:2 phase:0];
+        [NSColor.whiteColor setStroke];
+        [outline stroke];
+        [[NSColor colorWithSRGBRed:.02 green:.47 blue:.69 alpha:1] setStroke];
+    }
+    if (s.dragging) {
+        [NSGraphicsContext restoreGraphicsState];
+        return;
+    }
     if (m.kind == 2) {
         handle(m.from);
         handle(m.to);
-    } else if (m.kind == 1) {
+    } else if (m.kind == 1 || m.kind == Mosaic) {
         NSRect r = boundsOfMark(m);
         for (int x = 0; x < 3; x++)
             for (int y = 0; y < 3; y++)

@@ -111,6 +111,62 @@ static void checkLanguages(TestApp *test) {
     test.preferences = nil;
     loadLanguage();
 }
+static void checkMosaic(TestApp *test, NSString *dir) {
+    fixture(test, NSMakeRect(-400, 0, 400, 300), 1, NSColor.blueColor);
+    Surface *right = fixture(test, NSMakeRect(0, 0, 600, 420), 2, NSColor.greenColor);
+    drag(NSMakePoint(-100, 0), NSMakePoint(550, 350), 0);
+    [test refresh];
+    NSButton *button = (NSButton *)[test.toolbar viewWithTag:Mosaic];
+    assert(button.image);
+    [test toolClick:button];
+    assert(test.tool == Mosaic && ![test.toolbar viewWithTag:4]);
+    for (NSInteger tag = 30; tag <= 32; tag++)
+        assert([test.toolbar viewWithTag:tag]);
+    // A 48 pt patch starting 9 pt before the seam. The first cell
+    // includes 0, 3 or 15 pt of the green display, depending on grain.
+    start_drag(NSMakePoint(39, 136), Mosaic, 0, 6, false, -1);
+    update_drag(NSMakePoint(-9, 40), true, false);
+    test.tool = 0;
+    for (int level = 0; level < 3; level++) {
+        edit_mark(ResizeMark, 6 << level);
+        [test refresh];
+        CGImageRef result = [test render];
+        assert(result);
+        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:result];
+        CGImageRelease(result);
+        CGFloat green = (CGFloat[]){0, .25, .625}[level];
+        assert(fabs([rep colorAtX:184 y:500].greenComponent - green) < .03);
+        assert([rep colorAtX:181 y:500].blueComponent > .95);
+        assert([rep colorAtX:184 y:427].blueComponent > .95);
+        assert([rep colorAtX:184 y:620].blueComponent > .95);
+    }
+    // Clip to the lower capture edge, and pixelate a previous annotation.
+    drag(NSMakePoint(60, 10), NSMakePoint(240, 100), 1);
+    start_drag(NSMakePoint(100, 24), Mosaic, 0, 24, false, -1);
+    update_drag(NSMakePoint(196, -8), true, false);
+    [test refresh];
+    NSBitmapImageRep *view = [right bitmapImageRepForCachingDisplayInRect:right.bounds];
+    [right cacheDisplayInRect:right.bounds toBitmapImageRep:view];
+    assert(test.mosaicPreview);
+    NSBitmapImageRep *preview =
+        [[NSBitmapImageRep alloc] initWithCGImage:(__bridge CGImageRef)test.mosaicPreview];
+    if (getenv("SNIPS_PREVIEW"))
+        [[view representationUsingType:NSBitmapImageFileTypePNG
+                            properties:@{}] writeToFile:@"target/mosaic.png" atomically:YES];
+    [test output:Both];
+    assert(!test.mosaicPreview);
+    NSData *bytes = [test.testBoard dataForType:NSPasteboardTypePNG];
+    NSString *path = [dir stringByAppendingPathComponent:[test.filename stringByAppendingString:@".png"]];
+    assert([bytes isEqual:[NSData dataWithContentsOfFile:path]]);
+    NSBitmapImageRep *png = [[NSBitmapImageRep alloc] initWithData:bytes];
+    for (int y = 652; y < 700; y++) {
+        CGFloat red = [png colorAtX:440 y:y].redComponent;
+        assert(red > .45 && red < .55);
+        assert(fabs([preview colorAtX:440 y:y].redComponent - red) < .01);
+    }
+    assert([png colorAtX:399 y:699].redComponent > .95);
+    assert([png colorAtX:592 y:652].redComponent < .05);
+}
 void integration_test(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -205,15 +261,23 @@ void integration_test(void) {
         assert(strcmp(mark_at(2).title, "New label") == 0);
         undo_mark();
         assert(strcmp(mark_at(2).title, "看这里") == 0);
+        start_drag(NSMakePoint(-50, 40), Mosaic, 0, 24, false, -1);
+        update_drag(NSMakePoint(50, 340), true, false);
         [test output:Clipboard];
         NSBitmapImageRep *gap =
             [[NSBitmapImageRep alloc] initWithData:[test.testBoard dataForType:NSPasteboardTypePNG]];
         assert([gap colorAtX:140 y:100].alphaComponent == 0);
         assert([gap colorAtX:140 y:520].alphaComponent == 0);
+        NSString *mosaicDir = [dir stringByAppendingPathComponent:@"mosaic"];
+        assert([fm createDirectoryAtPath:mosaicDir withIntermediateDirectories:NO attributes:nil error:nil]);
+        [prefs() removeVolatileDomainForName:NSArgumentDomain];
+        [prefs() setVolatileDomain:@{@"folder" : mosaicDir, @"language" : @1} forName:NSArgumentDomain];
+        loadLanguage();
+        checkMosaic(test, mosaicDir);
         [test.testBoard releaseGlobally];
         [fm removeItemAtPath:dir error:nil];
         puts("AppKit OK: languages, edit/undo text, cancel, save dialog cancel, 400x200 PNG, seam, "
-             "orientation, text, clipboard, file, "
+             "orientation, text, three mosaic levels, clipboard, file, "
              "both");
         if (!bind_key('A', 5)) {
             assert(bind_key('9', 15));

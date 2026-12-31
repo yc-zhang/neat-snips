@@ -4,26 +4,26 @@
 
 我经常在不同地方换着 Mac 工作。微信没法在我用的几台 Mac 上同时保持登录。换台电脑写文档，按下熟悉的 ⌃⌘A，却得先掏出手机扫码。
 
-我就想，把聊天那部分去掉，只留截图该多好。于是我照着自己用惯的操作方式，从头写了 Neat Snips。因为是给自己用的，所以只做了 Mac 版。欢迎你也来用。
+我就想，要是不用登录微信，也能按原来的习惯截图就好了。于是我从头写了 Neat Snips。因为是给自己用的，所以只做了 Mac 版。欢迎你也来用。
 
-[**下载 Mac 版 DMG**](https://github.com/yc-zhang/neat-snips/releases/download/v0.2.1/Neat-Snips-0.2.1.dmg) · [官网与交互演示](https://yc-zhang.github.io/neat-snips/) · [版本说明](https://github.com/yc-zhang/neat-snips/releases/tag/v0.2.1)
+[**下载 Mac 版 DMG**](https://github.com/yc-zhang/neat-snips/releases/download/v0.3.0/Neat-Snips-0.3.0.dmg) · [官网与交互演示](https://yc-zhang.github.io/neat-snips/) · [版本说明](https://github.com/yc-zhang/neat-snips/releases/tag/v0.3.0)
 
 [![Neat Snips 截图标注演示](docs/assets/share.png)](https://yc-zhang.github.io/neat-snips/)
 
-支持 macOS 14 及以上的 Apple Silicon 和 Intel Mac。常驻菜单栏，支持多屏框选和标注，运行时不联网，不保留历史截图。使用 Rust、原生 AppKit、ScreenCaptureKit 与 Core Graphics 实现。
+支持 macOS 14 及以上的 Apple Silicon 和 Intel Mac。常驻菜单栏，支持多屏框选、标注和三档马赛克，运行时不联网，不保留历史截图。使用 Rust、原生 AppKit、ScreenCaptureKit 与 Core Graphics 实现。
 
-> 0.2.1 使用 Apple Development 开发证书签名，未经过 Apple 公证。macOS 可能拦截打开，可参阅下方构建说明。
+> 0.3.0 使用 Apple Development 开发证书签名，未经过 Apple 公证。macOS 可能拦截打开，可参阅下方构建说明。
 
 ## 安装与首次使用
 
-1. 更新前从菜单栏退出旧版。打开 `Neat Snips.dmg`，按照箭头把左边的应用拖到右边的 Applications 文件夹。推出磁盘映像，从「应用程序」启动 Neat Snips。它常驻菜单栏，用取景框图标表示。
+1. 更新前从菜单栏退出旧版。打开下载的 DMG，按照箭头把左边的应用拖到右边的 Applications 文件夹。推出磁盘映像，从「应用程序」启动 Neat Snips。它常驻菜单栏，用取景框图标表示。
 2. 首次启动若尚未授权，点 **Open System Settings / 前往系统设置**，在「隐私与安全性 → 屏幕与系统音频录制」中允许 Neat Snips（部分系统称「屏幕录制」）。按系统提示重新打开应用。选择稍后也可以从应用设置再次打开授权页面。每台 Mac 需分别授权。
 3. 默认跟随系统首选语言。中文系统显示简体中文，其他语言显示英语。可在 **Settings → Language / 设置 → 界面语言** 手动选择 English、简体中文或跟随系统，立即生效。
 4. 按 **⌃⌘A** 或点菜单里的「开始截图」。快捷键冲突时可选择「更改快捷键」录制新组合，也可以修改微信等应用里的绑定后点「重试」。选「稍后」仍可从菜单截图。
 
 ### 更新后已授权却仍提示缺少权限
 
-0.2.0 及更早的临时签名版本可能留下与新版签名不匹配的屏幕录制授权。升级到 0.2.1 时，先退出旧版，替换「应用程序」中的 Neat Snips。在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中，若开关已打开却仍无法截图，移除列表中的 Neat Snips，再用「+」添加 `/Applications/Neat Snips.app`，允许后退出并重新打开。只需处理 Neat Snips 这一项。
+0.2.0 及更早的临时签名版本可能留下与新版签名不匹配的屏幕录制授权。从这些版本升级时，先退出旧版，替换「应用程序」中的 Neat Snips。在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中，若开关已打开却仍无法截图，移除列表中的 Neat Snips，再用「+」添加 `/Applications/Neat Snips.app`，允许后退出并重新打开。只需处理 Neat Snips 这一项。
 
 ## 框选与编辑
 
@@ -34,13 +34,16 @@
 | 选择状态下双击选区空白处、回车或点完成 | 按设置输出，默认只复制。回到原应用后按 ⌘V |
 | ⌘C / ⌘S | 本次仅复制 / 另存为 PNG |
 | 拖动标注 / 方向键 | 移动选中的对象。按住 Shift 用方向键每次移动 10 点 |
-| 拖动矩形控制点 | 调整宽高 |
+| 点九宫格图标，选「细 / 中 / 粗」后拖动 | 框选打码。默认中档，之后沿用上次选择。选中已有马赛克可以单独换档 |
+| 拖动矩形或马赛克的控制点 | 调整宽高 |
 | 拖动箭头两端 / 点反向按钮 | 调整起点和终点 / 交换方向。拖动时按 Shift 可吸附到 45° 的倍数 |
 | 双击文字 / 点铅笔 | 重新编辑文字 |
 | − / + / 色点 | 调整线宽（1–16 点）或字号（10–96 点），更换标注颜色 |
 | Delete / ⌘Z | 删除选中对象 / 撤销一步修改，最多保留本次会话的 64 步 |
 | 输入文字时回车 | 先让输入法选词，再确认文字。再按回车完成截图 |
 | Esc | 先放弃正在输入的文字，再取消截图 |
+
+马赛克会把区域内的像素合并成色块。密码、证件号等敏感内容建议直接裁出截图范围。
 
 「设置…」可改快捷键和完成后的去向。文件模式首次使用时选择目录。同一秒内的重名文件加序号，另存时遇到已有文件需换名。选区最多 1.2 亿像素，跨屏使用所选显示器的最高倍率，屏幕间空隙透明。
 
@@ -63,7 +66,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin
 ./scripts/package.sh --universal
 ```
 
-0.2.1 为 Universal 2（arm64 和 x86_64），Bundle ID 为 `com.yczhang.neat-snips`。本地包使用 Apple Development 签名，未做 Developer ID 分发签名或 Apple 公证。跨机传输后系统可能拦截打开。
+0.3.0 为 Universal 2（arm64 和 x86_64），Bundle ID 为 `com.yczhang.neat-snips`。本地包使用 Apple Development 签名，未做 Developer ID 分发签名或 Apple 公证。跨机传输后系统可能拦截打开。
 
 打包脚本在本机只有一个有效的 Apple Development 身份时自动使用它。若身份不唯一，用 `security find-identity -v -p codesigning` 查看并通过 `SIGN_IDENTITY` 指定同一个身份。更新时保持应用标识和签名身份一致。只有一次性测试才使用 `SIGN_IDENTITY=-`，临时签名每次构建都可能导致原授权失效。`DIST_DIR` 可以指定独立的输出目录。
 

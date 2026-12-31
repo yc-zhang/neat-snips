@@ -25,7 +25,8 @@ static CGFloat density(Surface *v) {
         return NULL;
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGContextRef c =
-        CGBitmapContextCreate(NULL, width, height, 8, 0, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+        CGBitmapContextCreate(NULL, width, height, 8, 0, space,
+                              (CGBitmapInfo)kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
     CGColorSpaceRelease(space);
     if (!c)
         return NULL;
@@ -50,9 +51,9 @@ static CGFloat density(Surface *v) {
     CGContextTranslateCTM(c, -r.origin.x, -r.origin.y);
     [NSGraphicsContext saveGraphicsState];
     NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:c flipped:NO];
-    draw_marks();
+    BOOL success = draw_marks(c);
     [NSGraphicsContext restoreGraphicsState];
-    CGImageRef result = CGBitmapContextCreateImage(c);
+    CGImageRef result = success ? CGBitmapContextCreateImage(c) : NULL;
     CGContextRelease(c);
     return result;
 }

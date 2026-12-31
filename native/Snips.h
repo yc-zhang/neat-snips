@@ -35,7 +35,8 @@ void edit_mark(uint32_t operation, double value);
 void undo_mark(void);
 Mark mark_at(size_t index);
 void add_text(CGPoint p, uint32_t color, double size, const char *text, bool replace);
-void draw_marks(void);
+enum { Mosaic = 9 };
+BOOL draw_marks(CGContextRef bitmap);
 typedef NS_ENUM(NSInteger, Destination) { UseDefaults = -1, Clipboard, File, Both, SaveAs };
 static inline NSUserDefaults *prefs(void) { return NSUserDefaults.standardUserDefaults; }
 
@@ -59,6 +60,7 @@ static inline NSUserDefaults *prefs(void) { return NSUserDefaults.standardUserDe
 @property NSInteger tool;
 @property NSInteger color;
 @property (strong) NSView *toolbar;
+@property (strong) id mosaicPreview;
 @property (strong) NSTextView *editor;
 @property NSPoint insertion;
 @property BOOL replacing;

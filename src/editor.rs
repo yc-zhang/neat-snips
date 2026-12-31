@@ -13,6 +13,7 @@ const RECT: u32 = 1;
 const ARROW: u32 = 2;
 const TEXT: u32 = 3;
 const FINISH: u32 = 4;
+const MOSAIC: u32 = 9;
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 #[repr(C)]
@@ -187,6 +188,15 @@ impl Mark {
                     Some(Part::Body)
                 }
             }
+            MOSAIC => {
+                let r = between(a, b);
+                let (x, y) = r.handle(p);
+                if (x, y) != (0, 0) {
+                    Some(Part::Corner(x, y))
+                } else {
+                    r.contains(p).then_some(Part::Body)
+                }
+            }
             ARROW => {
                 if p.distance(a) <= 7. {
                     return Some(Part::Tail);
@@ -269,7 +279,7 @@ impl Editor {
                     .is_some_and(|item| item.mark.kind == TEXT)
             });
             return TEXT;
-        } else if inside && matches!(tool, RECT | ARROW) {
+        } else if inside && matches!(tool, RECT | ARROW | MOSAIC) {
             Drag::Ink(Mark {
                 from: p,
                 to: p,
@@ -336,7 +346,7 @@ impl Editor {
                 g.drag = Drag::Ink(m);
                 if end
                     && m.from.distance(m.to) > 1.
-                    && (m.kind != RECT || (m.from.x != m.to.x && m.from.y != m.to.y))
+                    && (m.kind == ARROW || (m.from.x != m.to.x && m.from.y != m.to.y))
                 {
                     self.selected = Some(self.doc.marks.len());
                     self.doc.marks.push(Annotation {
@@ -395,7 +405,8 @@ impl Editor {
         let before = self.doc.clone();
         let m = &mut self.doc.marks[i].mark;
         match op {
-            1 => m.color = value as u32,
+            1 if m.kind != MOSAIC => m.color = value as u32,
+            2 if m.kind == MOSAIC => m.size = value,
             2 => {
                 m.size = if m.kind == TEXT {
                     value.clamp(10., 96.)
@@ -581,6 +592,34 @@ mod tests {
         assert_eq!(e.doc.marks[0].mark.from, p(220., 175.));
         e.undo();
         assert_eq!(e.doc.marks[0].mark.from, p(200., 180.));
+    }
+    #[test]
+    fn mosaic_preview_independent_grain_move_resize_and_undo() {
+        let mut e = canvas();
+        e.begin(p(10., 10.), MOSAIC, 0, 6., false, -1);
+        e.update(p(10., 60.), true, false);
+        assert!(e.doc.marks.is_empty());
+        for (x, size) in [(10., 6.), (200., 12.)] {
+            let end = p(x + 80., 90.);
+            e.begin(p(x, 10.), MOSAIC, 0, size, false, -1);
+            e.update(end, false, false);
+            assert_eq!(e.preview().unwrap().size, size);
+            e.update(end, true, false);
+        }
+        e.edit(2, 24.);
+        assert_eq!(e.doc.marks[0].mark.size, 6.);
+        assert_eq!(e.doc.marks[1].mark.size, 24.);
+        drag(&mut e, p(240., 50.), p(260., 50.), SELECT);
+        assert_eq!(e.doc.marks[1].mark.from, p(220., 10.));
+        drag(&mut e, p(300., 90.), p(310., 100.), SELECT);
+        assert_eq!(e.doc.marks[1].mark.to, p(310., 100.));
+        e.edit(4, 0.);
+        assert_eq!(e.doc.marks.len(), 1);
+        for _ in 0..4 {
+            e.undo();
+        }
+        assert_eq!(e.doc.marks[1].mark.size, 12.);
+        assert_eq!(e.doc.marks[1].mark.to, p(280., 90.));
     }
     #[test]
     fn reverse_snap_and_adjust_arrow() {

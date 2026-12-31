@@ -1,6 +1,11 @@
 #import "Snips.h"
 
+static const NSInteger mosaicSizes[] = {6, 12, 24};
 static CGFloat sizeForTool(NSInteger kind) {
+    if (kind == Mosaic) {
+        NSInteger size = [prefs() integerForKey:@"mosaicSize"];
+        return size == mosaicSizes[0] || size == mosaicSizes[2] ? size : mosaicSizes[1];
+    }
     NSInteger stored = [prefs() integerForKey:kind == 3 ? @"fontSize" : @"lineWidth"];
     return kind == 3 ? (stored >= 10 && stored <= 96 ? stored : 20)
                      : (stored >= 1 && stored <= 16 ? stored : 3);
@@ -136,7 +141,27 @@ static CGFloat fit(CGFloat value, CGFloat low, CGFloat high) { return MAX(low, M
     CGContextEOFillPath(c);
     if (!NSIntersectsRect(r, self.desktop))
         return;
-    draw_marks();
+    // Share one flattened preview across all displays for each edit. Ordinary
+    // annotations stay on the fast vector path until a mosaic is present.
+    BOOL mosaic = NO;
+    size_t count = snapshot().count;
+    for (size_t i = 0; i < count; i++) {
+        if (mark_at(i).kind == Mosaic) {
+            mosaic = YES;
+            break;
+        }
+    }
+    if (mosaic) {
+        if (!app().mosaicPreview)
+            app().mosaicPreview = CFBridgingRelease([app() render]);
+        if (app().mosaicPreview)
+            CGContextDrawImage(c, r, (__bridge CGImageRef)app().mosaicPreview);
+        else {
+            [NSColor.blackColor setFill];
+            NSRectFill(r);
+        }
+    } else
+        draw_marks(NULL);
     drawHandles();
     NSColor *accent = [NSColor colorWithSRGBRed:.12 green:.85 blue:.68 alpha:1];
     [accent setStroke];
@@ -166,6 +191,11 @@ static CGFloat fit(CGFloat value, CGFloat low, CGFloat high) { return MAX(low, M
     if (y + 24 > NSMaxY(safe))
         y = MIN(NSMaxY(safe) - 24, NSMaxY(r) - 32);
     NSRect badge = NSMakeRect(fit(NSMinX(r), NSMinX(safe), NSMaxX(safe) - w), MAX(NSMinY(safe), y), w, 24);
+    if (app().toolbar.superview == self) {
+        NSRect tools = NSOffsetRect(app().toolbar.frame, NSMinX(self.desktop), NSMinY(self.desktop));
+        if (NSIntersectsRect(badge, tools))
+            badge.origin.y = NSMinY(tools) - NSHeight(badge) - 6;
+    }
     [[NSColor colorWithWhite:.08 alpha:.9] setFill];
     [[NSBezierPath bezierPathWithRoundedRect:badge xRadius:6 yRadius:6] fill];
     [size drawAtPoint:NSMakePoint(badge.origin.x + 8, badge.origin.y + 5) withAttributes:attrs];
@@ -199,7 +229,11 @@ static CGFloat fit(CGFloat value, CGFloat low, CGFloat high) { return MAX(low, M
     NSInteger action = sender.tag;
     Mark style = self.style;
     self.choosingColor = action == 4 && !self.choosingColor;
-    if (action >= 10 && action <= 15) {
+    if (action >= 30 && action <= 32) {
+        NSInteger size = mosaicSizes[action - 30];
+        [prefs() setInteger:size forKey:@"mosaicSize"];
+        edit_mark(ResizeMark, size);
+    } else if (action >= 10 && action <= 15) {
         self.color = action - 10;
         [prefs() setInteger:self.color forKey:@"color"];
         if (self.editor) {
@@ -241,7 +275,7 @@ static CGFloat fit(CGFloat value, CGFloat low, CGFloat high) { return MAX(low, M
         [self.editor.undoManager undo];
     else if (action != 4) {
         [self endText:action != 7];
-        if (action <= 3) {
+        if (action <= 3 || action == Mosaic) {
             deselect();
             self.tool = self.tool == action ? 0 : action;
         } else if (action == 5)
@@ -279,8 +313,13 @@ static CGFloat fit(CGFloat value, CGFloat low, CGFloat high) { return MAX(low, M
         return;
     Mark style = self.style;
     BOOL selected = state.selected >= 0 && !self.editor;
-    NSMutableArray *tags = [@[ @0, @1, @2, @3, @4 ] mutableCopy];
-    if (style.kind)
+    BOOL mosaic = style.kind == Mosaic;
+    NSMutableArray *tags = [@[ @0, @1, @2, @3, @(Mosaic) ] mutableCopy];
+    if (mosaic)
+        [tags addObjectsFromArray:@[ @30, @31, @32 ]];
+    else
+        [tags addObject:@4];
+    if (style.kind && !mosaic)
         [tags addObjectsFromArray:@[ @20, @25, @21 ]];
     if (selected && style.kind == 2)
         [tags addObject:@22];
@@ -290,13 +329,22 @@ static CGFloat fit(CGFloat value, CGFloat low, CGFloat high) { return MAX(low, M
         [tags addObject:@23];
     [tags addObjectsFromArray:@[ @5, @6, @7, @8 ]];
     NSRect safe = safeArea(host);
-    CGFloat w = MIN(tags.count * 34 + 12, NSWidth(safe)), h = self.choosingColor ? 80 : 44;
+    NSFont *grainFont = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+    CGFloat grainWidth = [L(@"Medium", @"中") sizeWithAttributes:@{NSFontAttributeName : grainFont}].width;
+    CGFloat extra = mosaic ? MAX(0, ceil(grainWidth) + 12 - 34) : 0;
+    CGFloat ideal = tags.count * 34 + 3 * extra;
+    CGFloat w = MIN(ideal + 12, NSWidth(safe)), h = self.choosingColor ? 80 : 44;
     CGFloat x = fit(NSMaxX(r) - w, NSMinX(safe), NSMaxX(safe) - w);
     CGFloat y = NSMinY(r) - h - 10;
     if (y < NSMinY(safe))
         y = NSMaxY(r) + 10;
-    if (y + h > NSMaxY(safe))
+    if (y + h > NSMaxY(safe)) {
         y = NSMinY(safe);
+        // When the selection fills the screen, leave room for the lower handles.
+        if (selected && mosaic && MIN(style.from.y, style.to.y) < y + h + 8 &&
+            MAX(style.from.y, style.to.y) < NSMaxY(safe) - h - 8)
+            y = NSMaxY(safe) - h;
+    }
     self.toolbar =
         [[Strip alloc] initWithFrame:NSMakeRect(x - NSMinX(host.desktop), y - NSMinY(host.desktop), w, h)];
     [host addSubview:self.toolbar];
@@ -305,6 +353,7 @@ static CGFloat fit(CGFloat value, CGFloat low, CGFloat high) { return MAX(low, M
         @1 : @"rectangle",
         @2 : @"arrow.up.right",
         @3 : @"textformat",
+        @(Mosaic) : @"square.grid.3x3.fill",
         @4 : @"circle.fill",
         @5 : @"arrow.uturn.backward",
         @6 : @"square.and.arrow.down",
@@ -321,6 +370,10 @@ static CGFloat fit(CGFloat value, CGFloat low, CGFloat high) { return MAX(low, M
         @1 : L(@"Rectangle", @"矩形"),
         @2 : L(@"Arrow · Shift to snap", @"箭头 · 按住 Shift 吸附角度"),
         @3 : L(@"Text · Double-click to edit", @"文字 · 双击已有文字可编辑"),
+        @(Mosaic) : L(@"Mosaic · Drag to pixelate", @"马赛克 · 拖动框选打码区域"),
+        @30 : L(@"Fine", @"细"),
+        @31 : L(@"Medium", @"中"),
+        @32 : L(@"Coarse", @"粗"),
         @4 : L(@"Color", @"颜色"),
         @5 : L(@"Undo ⌘Z", @"撤销 ⌘Z"),
         @6 : L(@"Save As ⌘S", @"另存为 ⌘S"),
@@ -339,12 +392,16 @@ static CGFloat fit(CGFloat value, CGFloat low, CGFloat high) { return MAX(low, M
     NSUInteger count = tags.count;
     if (self.choosingColor)
         [tags addObjectsFromArray:@[ @10, @11, @12, @13, @14, @15 ]];
+    CGFloat offset = 6;
     for (NSUInteger i = 0; i < tags.count; i++) {
         NSNumber *key = tags[i];
         NSInteger tag = key.integerValue;
         BOOL swatch = i >= count;
-        CGFloat unit = (w - 12) / (swatch ? 6 : count);
-        NSRect frame = NSMakeRect(6 + (swatch ? i - count : i) * unit, swatch ? 43 : 6, unit, 32);
+        BOOL grain = tag >= 30 && tag <= 32;
+        BOOL activeGrain = grain && style.size == mosaicSizes[tag - 30];
+        CGFloat unit = swatch ? (w - 12) / 6 : (w - 12) * (34 + (grain ? extra : 0)) / ideal;
+        NSRect frame = NSMakeRect(swatch ? 6 + (i - count) * unit : offset, swatch ? 43 : 6, unit, 32);
+        offset += unit;
         if (tag == 25) {
             NSTextField *number =
                 [NSTextField labelWithString:[NSString stringWithFormat:@"%.0f", style.size]];
@@ -360,8 +417,21 @@ static CGFloat fit(CGFloat value, CGFloat low, CGFloat high) { return MAX(low, M
         NSString *label = swatch ? colors[tag - 10] : names[key];
         NSString *symbol =
             swatch ? (style.color == tag - 10 ? @"checkmark.circle.fill" : @"circle.fill") : icons[key];
-        NSImage *image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:label];
-        NSButton *b = [NSButton buttonWithImage:image target:self action:@selector(toolClick:)];
+        NSButton *b;
+        if (grain) {
+            b = [NSButton buttonWithTitle:label target:self action:@selector(toolClick:)];
+            b.attributedTitle = [[NSAttributedString alloc]
+                initWithString:label
+                    attributes:@{
+                        NSFontAttributeName : grainFont,
+                        NSForegroundColorAttributeName : activeGrain ? NSColor.systemMintColor
+                                                                     : NSColor.whiteColor
+                    }];
+            b.accessibilityValue = @(activeGrain);
+        } else {
+            NSImage *image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:label];
+            b = [NSButton buttonWithImage:image target:self action:@selector(toolClick:)];
+        }
         b.tag = tag;
         b.toolTip = label;
         b.bordered = NO;
@@ -373,7 +443,8 @@ static CGFloat fit(CGFloat value, CGFloat low, CGFloat high) { return MAX(low, M
                                         : NSColor.whiteColor;
         b.refusesFirstResponder = YES;
         BOOL black = (swatch && tag == 15) || (tag == 4 && style.color == 5);
-        if (tag == (self.editor ? 3 : self.tool) || (tag == 4 && self.choosingColor) || black) {
+        if (activeGrain || tag == (self.editor ? 3 : self.tool) || (tag == 4 && self.choosingColor) ||
+            black) {
             b.wantsLayer = YES;
             b.layer.cornerRadius = 6;
             b.layer.backgroundColor = [NSColor colorWithWhite:1 alpha:black ? .4 : .19].CGColor;

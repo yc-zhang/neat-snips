@@ -85,6 +85,7 @@ void run_app(void) {
     [self endText:NO];
     [self.toolbar removeFromSuperview];
     self.toolbar = nil;
+    self.mosaicPreview = nil;
     self.savedRevision = nil;
     self.tool = 0;
     self.choosingColor = NO;
@@ -95,6 +96,7 @@ void run_app(void) {
     self.previous = nil;
 }
 - (void)refresh {
+    self.mosaicPreview = nil;
     [self layoutTools];
     for (Panel *p in self.panels)
         p.contentView.needsDisplay = YES;

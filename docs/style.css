@@ -54,6 +54,8 @@ figure{position:relative;min-width:0;--ink:#ff3933}
 .menubar svg{width:2.4cqw;height:2.4cqw;stroke-width:2}
 .menubar .status-icon{margin-left:auto;width:2.8cqw;height:2.8cqw}
 .selection{position:absolute;left:18%;top:18%;width:67%;height:53%;box-shadow:0 0 0 1.5px #38f7c1,0 0 0 110cqw #031b2791;pointer-events:none}
+.mosaic{position:absolute;image-rendering:pixelated}
+.tools [data-tool="mosaic"][aria-pressed="true"]{color:#35dbad;background:#ffffff26}
 .dimensions{font-size:1.8cqw;position:absolute;left:0;bottom:calc(100% + 1.1cqw);background:#142020e8;color:white;white-space:nowrap;border-radius:.8cqw;padding:.6cqw 1.15cqw;font-weight:550;font-variant-numeric:tabular-nums}
 .selection i{position:absolute;width:1.08cqw;aspect-ratio:1;border:.18cqw solid #0cba99;background:white;transform:translate(-50%,-50%);left:0;top:0}
 .selection i:nth-of-type(2),.selection i:nth-of-type(7){left:50%}
