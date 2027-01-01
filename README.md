@@ -6,13 +6,13 @@
 
 我就想，要是不用登录微信，也能按原来的习惯截图就好了。于是我从头写了 Neat Snips。因为是给自己用的，所以只做了 Mac 版。欢迎你也来用。
 
-[**下载 Mac 版 DMG**](https://github.com/yc-zhang/neat-snips/releases/download/v0.3.0/Neat-Snips-0.3.0.dmg) · [官网与交互演示](https://yc-zhang.github.io/neat-snips/) · [版本说明](https://github.com/yc-zhang/neat-snips/releases/tag/v0.3.0)
+[**下载 Mac 版 DMG**](https://github.com/yc-zhang/neat-snips/releases/download/v0.3.1/Neat-Snips-0.3.1.dmg) · [官网与交互演示](https://yc-zhang.github.io/neat-snips/) · [版本说明](https://github.com/yc-zhang/neat-snips/releases/tag/v0.3.1)
 
 [![Neat Snips 截图标注演示](docs/assets/share.png)](https://yc-zhang.github.io/neat-snips/)
 
 支持 macOS 14 及以上的 Apple Silicon 和 Intel Mac。常驻菜单栏，支持多屏框选、标注和三档马赛克，运行时不联网，不保留历史截图。使用 Rust、原生 AppKit、ScreenCaptureKit 与 Core Graphics 实现。
 
-> 0.3.0 使用 Apple Development 开发证书签名，未经过 Apple 公证。macOS 可能拦截打开，可参阅下方构建说明。
+> 0.3.1 的应用和 DMG 均使用 Developer ID Application 证书签名，已通过 Apple 公证。公证票据已附在 DMG 上。
 
 ## 安装与首次使用
 
@@ -23,7 +23,7 @@
 
 ### 更新后已授权却仍提示缺少权限
 
-0.2.0 及更早的临时签名版本可能留下与新版签名不匹配的屏幕录制授权。从这些版本升级时，先退出旧版，替换「应用程序」中的 Neat Snips。在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中，若开关已打开却仍无法截图，移除列表中的 Neat Snips，再用「+」添加 `/Applications/Neat Snips.app`，允许后退出并重新打开。只需处理 Neat Snips 这一项。
+0.3.1 首次使用 Developer ID 分发签名。从旧版升级后，macOS 可能要求重新允许屏幕录制。先退出旧版，确认已从「应用程序」打开新版。在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中，若开关已打开却仍无法截图，移除列表中的 Neat Snips，再用「+」添加 `/Applications/Neat Snips.app`，允许后退出并重新打开。只需处理 Neat Snips 这一项。
 
 ## 框选与编辑
 
@@ -66,7 +66,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin
 ./scripts/package.sh --universal
 ```
 
-0.3.0 为 Universal 2（arm64 和 x86_64），Bundle ID 为 `com.yczhang.neat-snips`。本地包使用 Apple Development 签名，未做 Developer ID 分发签名或 Apple 公证。跨机传输后系统可能拦截打开。
+0.3.1 为 Universal 2（arm64 和 x86_64），Bundle ID 为 `com.yczhang.neat-snips`。直接运行 `scripts/package.sh` 默认使用 Apple Development 签名，生成的测试包未公证。公开发布请使用下方的 `scripts/distribute.sh`。
 
 打包脚本在本机只有一个有效的 Apple Development 身份时自动使用它。若身份不唯一，用 `security find-identity -v -p codesigning` 查看并通过 `SIGN_IDENTITY` 指定同一个身份。更新时保持应用标识和签名身份一致。只有一次性测试才使用 `SIGN_IDENTITY=-`，临时签名每次构建都可能导致原授权失效。`DIST_DIR` 可以指定独立的输出目录。
 
